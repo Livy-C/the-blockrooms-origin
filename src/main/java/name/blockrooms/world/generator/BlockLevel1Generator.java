@@ -5,6 +5,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import name.blockrooms.Blockrooms;
 import name.blockrooms.block.ModBlocks;
 import name.blockrooms.block.entity.TeleporterBlockEntity;
+import name.blockrooms.event.level.BlockLevel1LightHandler;
 import name.blockrooms.mixin.StructureTemplateMixin;
 import name.blockrooms.util.ModLevels;
 import name.blockrooms.world.structure.BlockLevel1BetaBasePiece;
@@ -385,7 +386,7 @@ public class BlockLevel1Generator extends SimpleGenerator {
             if (p.getX() >> 4 != cp.x() || p.getZ() >> 4 != cp.z()) continue;
             if (p.getY() < 0 || p.getY() >= getGenDepth()) continue;
             if (baseBox.isInside(p)) continue;
-            BlockState state = info.state().rotate(rotation);
+            BlockState state = BlockLevel1LightHandler.initialLightState(info.state().rotate(rotation));
             level.setBlock(p, state, Block.UPDATE_NONE);
             placed++;
             if (info.nbt() != null && state.getBlock() instanceof EntityBlock eb) {
