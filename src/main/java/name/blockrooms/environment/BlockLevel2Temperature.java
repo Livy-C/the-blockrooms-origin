@@ -1,6 +1,10 @@
 package name.blockrooms.environment;
 
+import com.google.common.cache.CacheBuilder;
+import com.google.common.cache.CacheLoader;
+import com.google.common.cache.LoadingCache;
 import name.blockrooms.item.HeatInsulationArmor;
+import name.blockrooms.item.TemperatureSensorItem;
 import name.blockrooms.world.generator.BlockLevel2Generator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.DustParticleOptions;
@@ -9,6 +13,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -24,6 +30,27 @@ public final class BlockLevel2Temperature {
     public static final float PROTECTION_PER_PIECE = 0.25F;
     public static final int MAX_INTERVAL = 60;
     public static final int MIN_INTERVAL = 10;
+
+    // Only generator positions are stable. Never cache distances, nearby blocks or level references.
+    private static final int SEARCH_RADIUS = (int) Math.ceil(MACHINE_RADIUS / 16.0);
+    private static final LoadingCache<MachineSearch, List<BlockPos>> MACHINES = CacheBuilder.newBuilder()
+            .maximumSize(512)
+            .build(CacheLoader.from(MachineSearch::findCenters));
+
+    private record MachineSearch(long seed, int chunkX, int chunkZ) {
+        List<BlockPos> findCenters() {
+            List<BlockPos> centers = new ArrayList<>();
+            for (int x = chunkX - SEARCH_RADIUS; x <= chunkX + SEARCH_RADIUS; x++) {
+                for (int z = chunkZ - SEARCH_RADIUS; z <= chunkZ + SEARCH_RADIUS; z++) {
+                    if (BlockLevel2Generator.isHeatMachineChunk(seed, x, z)) {
+                        centers.add(BlockLevel2Generator.heatMachineCenter(x, z));
+                    }
+                }
+            }
+            return List.copyOf(centers);
+        }
+    }
+
     public static final Predicate<ServerPlayer> CAN_BE_HURT = player ->
             !player.isCreative() && !player.isSpectator() && !player.isDeadOrDying() && !player.isInvulnerable();
     public static final Predicate<ServerPlayer> IS_OVERHEATED = player ->
@@ -50,52 +77,29 @@ public final class BlockLevel2Temperature {
     }
 
     private static float machineHeat(Level level, BlockPos pos) {
-        BlockPos machine = nearestMachine(level, pos);
-        if (machine == null) {
-            return 0.0F;
+        if (!(level instanceof ServerLevel server)) return 0.0F;
+        var search = new MachineSearch(server.getSeed(), pos.getX() >> 4, pos.getZ() >> 4);
+        double distance = MACHINE_RADIUS;
+        for (BlockPos center : MACHINES.getUnchecked(search)) {
+            distance = Math.min(distance, Math.hypot(pos.getX() - center.getX(), pos.getZ() - center.getZ()));
         }
-        double d = Math.hypot(pos.getX() - machine.getX(), pos.getZ() - machine.getZ());
-        if (d >= MACHINE_RADIUS) {
-            return 0.0F;
-        }
-        return MACHINE_EDGE_OVERHEAT + (MACHINE_PEAK_OVERHEAT - MACHINE_EDGE_OVERHEAT) * (float) (1.0 - d / MACHINE_RADIUS);
+        if (distance >= MACHINE_RADIUS) return 0.0F;
+        return MACHINE_EDGE_OVERHEAT + (MACHINE_PEAK_OVERHEAT - MACHINE_EDGE_OVERHEAT) * (float) (1.0 - distance / MACHINE_RADIUS);
     }
-    private static BlockPos nearestMachine(Level level, BlockPos pos) {
-        if (!(level instanceof ServerLevel sl)) {
-            return null;
-        }
-        long seed = sl.getSeed();
-        int cx0 = pos.getX() >> 4;
-        int cz0 = pos.getZ() >> 4;
-        int r = (int) Math.ceil(MACHINE_RADIUS / 16.0);
-        BlockPos best = null;
-        double bestD = Double.MAX_VALUE;
-        for (int cx = cx0 - r; cx <= cx0 + r; cx++) {
-            for (int cz = cz0 - r; cz <= cz0 + r; cz++) {
-                if (!BlockLevel2Generator.isHeatMachineChunk(seed, cx, cz)) {
-                    continue;
-                }
-                BlockPos m = BlockLevel2Generator.heatMachineCenter(cx, cz);
-                double d = Math.hypot(pos.getX() - m.getX(), pos.getZ() - m.getZ());
-                if (d < bestD) {
-                    bestD = d;
-                    best = m;
-                }
-            }
-        }
-        return best;
-    }
+
     public static boolean isEnclosed(Level level, BlockPos pos) {
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         int blocked = 0;
-        if (directionBlocked(level, pos, 1, 0)) blocked++;
-        if (directionBlocked(level, pos, -1, 0)) blocked++;
-        if (directionBlocked(level, pos, 0, 1)) blocked++;
-        if (directionBlocked(level, pos, 0, -1)) blocked++;
-        return blocked >= 3;
+        if (directionBlocked(level, cursor.set(pos), 1, 0)) blocked++;
+        if (directionBlocked(level, cursor.set(pos), -1, 0)) blocked++;
+        if (blocked == 0) return false;
+        if (directionBlocked(level, cursor.set(pos), 0, 1)) blocked++;
+        return blocked == 3 || (blocked == 2 && directionBlocked(level, cursor.set(pos), 0, -1));
     }
-    private static boolean directionBlocked(Level level, BlockPos pos, int dx, int dz) {
-        for (int i = 1; i <= 3; i++) {
-            if (!level.getBlockState(pos.offset(dx * i, 0, dz * i)).isAir()) {
+
+    private static boolean directionBlocked(Level level, BlockPos.MutableBlockPos cursor, int dx, int dz) {
+        for (int i = 0; i < 3; i++) {
+            if (!level.getBlockState(cursor.move(dx, 0, dz)).isAir()) {
                 return true;
             }
         }
@@ -111,12 +115,13 @@ public final class BlockLevel2Temperature {
     }
 
     public static void onPlayerTick(ServerPlayer player) {
+        boolean canBeHurt = CAN_BE_HURT.test(player);
+        boolean syncSensor = TemperatureSensorItem.shouldSync(player);
+        if (!canBeHurt && !syncSensor) return;
+
         float temperature = temperatureAt(player.level(), player.blockPosition());
-        int interval = damageInterval(temperature);
-        if (player.tickCount % interval != 0) {
-            return;
-        }
-        if (CAN_BE_HURT.and(IS_OVERHEATED).test(player)) {
+        if (syncSensor) TemperatureSensorItem.sendReading(player, temperature);
+        if (canBeHurt && temperature > DAMAGE_THRESHOLD && player.tickCount % damageInterval(temperature) == 0) {
             APPLY_HEAT_DAMAGE.accept(player);
         }
     }

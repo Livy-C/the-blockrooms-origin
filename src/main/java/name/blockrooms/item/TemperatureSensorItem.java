@@ -1,16 +1,9 @@
 package name.blockrooms.item;
 
-import name.blockrooms.environment.BlockLevel2Temperature;
 import name.blockrooms.network.TemperaturePayload;
-import name.blockrooms.util.ModLevels;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
-import org.jspecify.annotations.Nullable;
 
 public class TemperatureSensorItem extends Item {
 
@@ -20,17 +13,12 @@ public class TemperatureSensorItem extends Item {
         super(properties);
     }
 
-    @Override
-    public void inventoryTick(ItemStack stack, ServerLevel level, Entity entity, @Nullable EquipmentSlot slot) {
-        if (slot == null || !(entity instanceof ServerPlayer sp)
-                || (!slot.equals(EquipmentSlot.MAINHAND) && !slot.equals(EquipmentSlot.OFFHAND))
-                || !sp.level().dimension().equals(ModLevels.BLOCKLEVEL_2)) {
-            return;
-        }
-        if (sp.tickCount % PUSH_INTERVAL != 0) {
-            return;
-        }
-        float temperature = BlockLevel2Temperature.temperatureAt(level, sp.blockPosition());
-        PacketDistributor.sendToPlayer(sp, new TemperaturePayload(temperature));
+    // Share the BL2 player tick's sample, even when both hands hold a sensor.
+    public static boolean shouldSync(ServerPlayer player) {
+        return player.tickCount % PUSH_INTERVAL == 0 && player.isHolding(ModItems.TEMPERATURE_SENSOR.get());
+    }
+
+    public static void sendReading(ServerPlayer player, float temperature) {
+        PacketDistributor.sendToPlayer(player, new TemperaturePayload(temperature));
     }
 }
