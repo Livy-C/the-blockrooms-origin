@@ -1,5 +1,6 @@
 package name.blockrooms.event.level;
 
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import name.blockrooms.block.ModBlocks;
 import name.blockrooms.util.ModLevels;
 import net.minecraft.core.BlockPos;
@@ -15,23 +16,48 @@ import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
-import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT;
 
 @EventBusSubscriber
 public class BlockLevel1LightHandler {
-    private static final int CHUNKS_PER_TICK = 8;
-    private static final Map<ChunkPos, List<BlockPos>> DETECTORS = new HashMap<>();
+    // The number of lights per chunk varies considerably. Use a hard count and a soft time budget.
+    private static final int LIGHTS_PER_TICK = 1536;
+    private static final long BUDGET_NS = 2_500_000L;
+    private static final int VIEW_RADIUS_CHUNKS = 2;
+    private static final int VIEW_HEIGHT_BLOCKS = 8;
+    private static final Map<ChunkPos, ChunkLights> DETECTORS = new HashMap<>();
     private static final LinkedHashSet<ChunkPos> PENDING = new LinkedHashSet<>();
-    private static final Set<ChunkPos> WAITING_FOR_NEIGHBORS = new HashSet<>();
+    private static final Map<ChunkPos, BitSet> WAITING_FOR_NEIGHBORS = new HashMap<>();
     private static boolean wasDay;
+
+    // Y-major local coordinates make a band of floors a contiguous range, even at negative X/Z.
+    private static final class ChunkLights {
+        // Keep the permanent index sparse; only the work queue needs fast range queries and deduplication.
+        final IntArrayList detectors = new IntArrayList();
+        final BitSet pending;
+        boolean refreshAll;
+
+        ChunkLights(LevelChunk chunk) {
+            pending = new BitSet(chunk.getHeight() << 8);
+            chunk.findBlocks(BlockLevel1LightHandler::isDetector, (pos, state) -> {
+                int i = index(pos, chunk.getMinY());
+                detectors.add(i);
+                // A clock change queues everything next tick. Otherwise only fix mismatches and check night power.
+                if (state.getValue(LIT) != wasDay || (!wasDay && state.is(ModBlocks.DETECTOR_REDSTONE_LAMP_BLOCK))) {
+                    pending.set(i);
+                }
+            });
+        }
+
+        static int index(BlockPos pos, int minY) {
+            return ((pos.getY() - minY) << 8) | ((pos.getZ() & 15) << 4) | (pos.getX() & 15);
+        }
+    }
 
     @SubscribeEvent
     public static void onChunkLoad(ChunkEvent.Load event) {
@@ -41,15 +67,18 @@ public class BlockLevel1LightHandler {
         }
         // Load fires before FULL. Read the chunk itself, but defer world access until after the level tick.
         ChunkPos pos = chunk.getPos();
-        List<BlockPos> found = new ArrayList<>();
-        chunk.findBlocks(BlockLevel1LightHandler::isDetector, (p, state) -> found.add(p.immutable()));
-        DETECTORS.put(pos, found);
-        if (!found.isEmpty()) PENDING.add(pos);
+        ChunkLights lights = new ChunkLights(chunk);
+        DETECTORS.put(pos, lights);
+        if (!lights.pending.isEmpty()) PENDING.add(pos);
         if (!WAITING_FOR_NEIGHBORS.isEmpty()) {
             for (int x = pos.x() - 1; x <= pos.x() + 1; x++) {
                 for (int z = pos.z() - 1; z <= pos.z() + 1; z++) {
                     ChunkPos neighbor = new ChunkPos(x, z);
-                    if (WAITING_FOR_NEIGHBORS.remove(neighbor)) PENDING.add(neighbor);
+                    BitSet waiting = WAITING_FOR_NEIGHBORS.remove(neighbor);
+                    if (waiting != null) {
+                        DETECTORS.get(neighbor).pending.or(waiting);
+                        PENDING.add(neighbor);
+                    }
                 }
             }
         }
@@ -73,9 +102,11 @@ public class BlockLevel1LightHandler {
             return;
         }
         ChunkPos chunk = ChunkPos.containing(pos);
-        List<BlockPos> positions = DETECTORS.get(chunk);
-        if (positions == null) return; // The chunk's initial scan will pick it up.
-        if (!oldState.is(block) && !positions.contains(pos)) positions.add(pos.immutable());
+        ChunkLights lights = DETECTORS.get(chunk);
+        if (lights == null) return; // The chunk's initial scan will pick it up.
+        int index = ChunkLights.index(pos, level.getMinY());
+        if (!lights.detectors.contains(index)) lights.detectors.add(index);
+        lights.pending.set(index);
         PENDING.add(chunk);
     }
 
@@ -91,47 +122,108 @@ public class BlockLevel1LightHandler {
     public static void onLevelTick(LevelTickEvent.Post event) {
         if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != ModLevels.BLOCKLEVEL_1) return;
         boolean day = level.isBrightOutside();
+        if (wasDay == day && PENDING.isEmpty()) return;
+        Batch batch = new Batch(level, day);
         if (wasDay != day) {
             wasDay = day;
             WAITING_FOR_NEIGHBORS.clear();
+            // Mark only. Copy each chunk's index when it is actually visited, not all at once at dusk.
             DETECTORS.forEach((pos, lights) -> {
-                if (lights.isEmpty()) return;
+                if (lights.detectors.isEmpty()) return;
+                lights.refreshAll = true;
                 if (level.areEntitiesActuallyLoadedAndTicking(pos)) PENDING.addFirst(pos);
                 else PENDING.add(pos);
             });
-            // A player should see the change locally even with a large view distance.
-            for (var player : level.players()) {
-                ChunkPos pos = player.chunkPosition();
-                if (DETECTORS.containsKey(pos)) PENDING.addFirst(pos);
-            }
         }
-        int count = Math.min(PENDING.size(), CHUNKS_PER_TICK);
-        for (int i = 0; i < count; i++) {
-            ChunkPos pos = PENDING.removeFirst();
-            LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x(), pos.z());
-            if (chunk == null) {
-                PENDING.add(pos); // Not yet FULL; unload removes it if the ticket expires.
-                continue;
-            }
-            applyDayState(level, chunk, day);
-        }
+        batch.run();
     }
 
-    private static void applyDayState(ServerLevel level, LevelChunk chunk, boolean day) {
-        var it = DETECTORS.get(chunk.getPos()).iterator();
-        while (it.hasNext()) {
-            BlockPos pos = it.next();
+    // One batch per active tick. Queued positions never carry a stale day/night value.
+    private static final class Batch {
+        private final ServerLevel level;
+        private final boolean day;
+        private final long start = System.nanoTime();
+        private int remaining = LIGHTS_PER_TICK;
+
+        Batch(ServerLevel level, boolean day) {
+            this.level = level;
+            this.day = day;
+        }
+
+        void run() {
+            // Process all players' own floors first, then expand outwards in rings.
+            for (int radius = 0; radius <= VIEW_RADIUS_CHUNKS; radius++) {
+                for (var player : level.players()) {
+                    visitRing(player.chunkPosition(), player.getBlockY() - level.getMinY(), radius);
+                    if (remaining == 0) return;
+                }
+            }
+            // Resume partial chunks first. A chunk not yet FULL gets at most one background attempt.
+            int count = PENDING.size();
+            for (int i = 0; i < count && remaining > 0; i++) {
+                ChunkPos pos = PENDING.removeFirst();
+                ChunkLights lights = DETECTORS.get(pos);
+                apply(pos, lights, 0, level.getHeight() << 8);
+                if (lights.pending.isEmpty()) continue;
+                if (remaining == 0) PENDING.addFirst(pos);
+                else PENDING.add(pos);
+            }
+        }
+
+        private void visitRing(ChunkPos center, int y, int radius) {
+            if (y < -VIEW_HEIGHT_BLOCKS || y >= level.getHeight() + VIEW_HEIGHT_BLOCKS) return;
+            int from = Math.max(0, y - VIEW_HEIGHT_BLOCKS) << 8;
+            int to = Math.min(level.getHeight(), y + VIEW_HEIGHT_BLOCKS + 1) << 8;
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
+                    ChunkPos pos = new ChunkPos(center.x() + dx, center.z() + dz);
+                    if (!PENDING.contains(pos)) continue;
+                    ChunkLights lights = DETECTORS.get(pos);
+                    apply(pos, lights, from, to);
+                    if (lights.pending.isEmpty()) PENDING.remove(pos);
+                    if (remaining == 0) return;
+                }
+            }
+        }
+
+        private void apply(ChunkPos pos, ChunkLights lights, int from, int to) {
+            if (lights.refreshAll) {
+                for (int i = 0; i < lights.detectors.size(); i++) {
+                    lights.pending.set(lights.detectors.getInt(i));
+                }
+                lights.refreshAll = false;
+            }
+            int first = lights.pending.nextSetBit(from);
+            if (first < 0 || first >= to) return;
+            LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x(), pos.z());
+            if (chunk == null) return;
+            for (int i = first; i >= 0 && i < to; i = lights.pending.nextSetBit(i + 1)) {
+                lights.pending.clear(i);
+                updateLight(chunk, lights, i);
+                if (--remaining == 0) return;
+                // Sample the clock in small batches, always allowing forward progress on busy ticks.
+                if (remaining % 64 == 0 && System.nanoTime() - start >= BUDGET_NS) {
+                    remaining = 0;
+                    return;
+                }
+            }
+        }
+
+        private void updateLight(LevelChunk chunk, ChunkLights lights, int i) {
+            ChunkPos chunkPos = chunk.getPos();
+            BlockPos pos = chunkPos.getBlockAt(i & 15, level.getMinY() + (i >> 8), (i >> 4) & 15);
             BlockState state = chunk.getBlockState(pos);
             if (!isDetector(state)) {
-                it.remove();
-                continue;
+                lights.detectors.rem(i);
+                return;
             }
             boolean lit = day;
             if (!day && state.is(ModBlocks.DETECTOR_REDSTONE_LAMP_BLOCK)) {
                 // Redstone can read through a conductor. Never generate a neighboring chunk for a lamp.
                 if (!canReadSignal(level, pos)) {
-                    WAITING_FOR_NEIGHBORS.add(chunk.getPos());
-                    continue;
+                    WAITING_FOR_NEIGHBORS.computeIfAbsent(chunkPos, key -> new BitSet()).set(i);
+                    return;
                 }
                 lit = level.hasNeighborSignal(pos);
             }
