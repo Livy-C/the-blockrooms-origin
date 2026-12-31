@@ -1,5 +1,6 @@
 package name.blockrooms.block;
 
+import name.blockrooms.event.level.BlockLevel1LightHandler;
 import name.blockrooms.util.ModLevels;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -26,9 +27,7 @@ public class DetectorRedstoneLampBlock extends RedstoneLampBlock {
     @Override
     protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
         super.onPlace(state, level, pos, oldState, movedByPiston);
-        if (!level.isClientSide() && !(level.dimension() == ModLevels.BLOCKLEVEL_1)) {
-            level.scheduleTick(pos, this, 1);
-        }
+        BlockLevel1LightHandler.onDetectorPlaced(level, pos, this, oldState);
     }
 
     @Override
@@ -37,9 +36,9 @@ public class DetectorRedstoneLampBlock extends RedstoneLampBlock {
         if (!level.isClientSide()) {
             boolean shouldLit = calculateShouldLit(level, pos);
             if (state.getValue(LIT) != shouldLit) {
-                level.setBlock(pos, state.setValue(LIT, shouldLit), UPDATE_CLIENTS);
+                level.setBlock(pos, state.setValue(LIT, shouldLit), UPDATE_CLIENTS | UPDATE_SKIP_ON_PLACE);
             }
-            if (!level.isClientSide() && !(level.dimension() == ModLevels.BLOCKLEVEL_1)) {
+            if (level.dimension() != ModLevels.BLOCKLEVEL_1) {
                 level.scheduleTick(pos, this, 20);
             }
         }
@@ -47,6 +46,7 @@ public class DetectorRedstoneLampBlock extends RedstoneLampBlock {
 
     @Override
     protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        if (level.dimension() == ModLevels.BLOCKLEVEL_1) return;
         boolean shouldLit = calculateShouldLit(level, pos);
         if (state.getValue(LIT) != shouldLit) {
             level.setBlock(pos, state.setValue(LIT, shouldLit), UPDATE_CLIENTS);
@@ -55,9 +55,6 @@ public class DetectorRedstoneLampBlock extends RedstoneLampBlock {
     }
 
     public boolean calculateShouldLit(Level level, BlockPos pos) {
-        if (level.hasNeighborSignal(pos)) {
-            return true;
-        }
-        return level.isBrightOutside();//level.getDayTime() % 24000 < 13000;
+        return level.isBrightOutside() || level.hasNeighborSignal(pos);
     }
 }

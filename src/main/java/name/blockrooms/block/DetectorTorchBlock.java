@@ -1,5 +1,6 @@
 package name.blockrooms.block;
 
+import name.blockrooms.event.level.BlockLevel1LightHandler;
 import name.blockrooms.util.ModLevels;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
@@ -42,22 +43,21 @@ public class DetectorTorchBlock extends TorchBlock {
     @Override
     protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
         super.onPlace(state, level, pos, oldState, movedByPiston);
-        if (!level.isClientSide() && !(level.dimension() == ModLevels.BLOCKLEVEL_1)) {
-            level.scheduleTick(pos, this, 1);
-        }
+        BlockLevel1LightHandler.onDetectorPlaced(level, pos, this, oldState);
     }
 
     @Override
     public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
-        boolean isDay = context.getLevel().isBrightOutside();//context.getLevel().getDayTime() % 24000 < 13000;
+        boolean isDay = context.getLevel().isBrightOutside();
         BlockState state = super.getStateForPlacement(context);
         return state == null ? null : state.setValue(LIT, isDay);
     }
 
     @Override
     protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        if (level.dimension() == ModLevels.BLOCKLEVEL_1) return;
         super.tick(state, level, pos, random);
-        boolean isDay = level.isBrightOutside();//level.getDayTime() % 24000 < 13000;
+        boolean isDay = level.isBrightOutside();
         if (state.getValue(LIT) != isDay) {
             level.setBlock(pos, state.setValue(LIT, isDay), UPDATE_CLIENTS);
         }

@@ -1,5 +1,6 @@
 package name.blockrooms.block;
 
+import name.blockrooms.event.level.BlockLevel1LightHandler;
 import name.blockrooms.util.ModLevels;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -44,9 +45,7 @@ public class DetectorWallTorchBlock extends WallTorchBlock {
     @Override
     protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
         super.onPlace(state, level, pos, oldState, movedByPiston);
-        if (!level.isClientSide() && !(level.dimension() == ModLevels.BLOCKLEVEL_1)) {
-            level.scheduleTick(pos, this, 1);
-        }
+        BlockLevel1LightHandler.onDetectorPlaced(level, pos, this, oldState);
     }
 
     @Override
@@ -59,6 +58,7 @@ public class DetectorWallTorchBlock extends WallTorchBlock {
 
     @Override
     protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        if (level.dimension() == ModLevels.BLOCKLEVEL_1) return;
         super.tick(state, level, pos, random);
         boolean isDay = level.isBrightOutside();
         if (state.getValue(LIT) != isDay) {

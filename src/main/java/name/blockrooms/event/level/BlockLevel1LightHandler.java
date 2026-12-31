@@ -1,167 +1,162 @@
 package name.blockrooms.event.level;
 
-import name.blockrooms.Blockrooms;
 import name.blockrooms.block.ModBlocks;
 import name.blockrooms.util.ModLevels;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
-import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
-import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT;
 
 @EventBusSubscriber
 public class BlockLevel1LightHandler {
-    private static final BooleanProperty LIT = BlockStateProperties.LIT;
-
-    private static final Map<ChunkPos, List<BlockPos>> DETECTOR_BLOCKS = new HashMap<>();
-
-    private static boolean wasDay = false;
+    private static final int CHUNKS_PER_TICK = 8;
+    private static final Map<ChunkPos, List<BlockPos>> DETECTORS = new HashMap<>();
+    private static final LinkedHashSet<ChunkPos> PENDING = new LinkedHashSet<>();
+    private static final Set<ChunkPos> WAITING_FOR_NEIGHBORS = new HashSet<>();
+    private static boolean wasDay;
 
     @SubscribeEvent
     public static void onChunkLoad(ChunkEvent.Load event) {
-        Level level = event.getChunk().getLevel();
-        if (level.isClientSide() || !level.dimension().equals(ModLevels.BLOCKLEVEL_1)) {
+        LevelChunk chunk = event.getChunk();
+        if (!(chunk.getLevel() instanceof ServerLevel level) || level.dimension() != ModLevels.BLOCKLEVEL_1) {
             return;
         }
-        if (!(event.getChunk() instanceof LevelChunk chunk)) {
-            return;
-        }
+        // Load fires before FULL. Read the chunk itself, but defer world access until after the level tick.
         ChunkPos pos = chunk.getPos();
-        if (DETECTOR_BLOCKS.containsKey(pos)) {
-            return; // already tracked
-        }
-        // One-time scan of this chunk; afterwards only cached positions are touched.
         List<BlockPos> found = new ArrayList<>();
-        chunk.findBlocks(BlockLevel1LightHandler::isValidDetectorBlock, (p, state) -> found.add(p.immutable()));
-        DETECTOR_BLOCKS.put(pos, found);
-        applyDayState(chunk, isDay(level));
+        chunk.findBlocks(BlockLevel1LightHandler::isDetector, (p, state) -> found.add(p.immutable()));
+        DETECTORS.put(pos, found);
+        if (!found.isEmpty()) PENDING.add(pos);
+        if (!WAITING_FOR_NEIGHBORS.isEmpty()) {
+            for (int x = pos.x() - 1; x <= pos.x() + 1; x++) {
+                for (int z = pos.z() - 1; z <= pos.z() + 1; z++) {
+                    ChunkPos neighbor = new ChunkPos(x, z);
+                    if (WAITING_FOR_NEIGHBORS.remove(neighbor)) PENDING.add(neighbor);
+                }
+            }
+        }
     }
 
     @SubscribeEvent
     public static void onChunkUnload(ChunkEvent.Unload event) {
-        Level level = event.getChunk().getLevel();
-        if (level.isClientSide() || !level.dimension().equals(ModLevels.BLOCKLEVEL_1)) {
-            return;
-        }
-        DETECTOR_BLOCKS.remove(event.getChunk().getPos());
-    }
-
-    /** Player placement: add the position to the chunk's cache when it is a detector block. */
-    @SubscribeEvent
-    public static void onBlockPlaced(BlockEvent.EntityPlaceEvent event) {
-        Level level = toServerLevel(event.getLevel());
-        if (level == null || !level.dimension().equals(ModLevels.BLOCKLEVEL_1)) {
-            return;
-        }
-        if (!isValidDetectorBlock(event.getPlacedBlock())) {
-            return;
-        }
-        List<BlockPos> positions = DETECTOR_BLOCKS.computeIfAbsent(ChunkPos.containing(event.getPos()), k -> new ArrayList<>());
-        if (!positions.contains(event.getPos())) {
-            positions.add(event.getPos().immutable());
+        LevelChunk chunk = event.getChunk();
+        if (chunk.getLevel() instanceof ServerLevel level && level.dimension() == ModLevels.BLOCKLEVEL_1) {
+            DETECTORS.remove(chunk.getPos());
+            PENDING.remove(chunk.getPos());
+            WAITING_FOR_NEIGHBORS.remove(chunk.getPos());
         }
     }
 
-    @SubscribeEvent
-    public static void onBlockBroken(BreakBlockEvent event) {
-        Level level = toServerLevel(event.getLevel());
-        if (level == null || !level.dimension().equals(ModLevels.BLOCKLEVEL_1)) {
+    // Called from onPlace so commands and pistons are covered as well as players.
+    public static void onDetectorPlaced(Level level, BlockPos pos, Block block, BlockState oldState) {
+        if (level.isClientSide()) return;
+        if (level.dimension() != ModLevels.BLOCKLEVEL_1) {
+            if (!oldState.is(block)) level.scheduleTick(pos, block, 1);
             return;
         }
-        List<BlockPos> positions = DETECTOR_BLOCKS.get(ChunkPos.containing(event.getPos()));
-        if (positions != null) {
-            positions.remove(event.getPos());
-        }
-    }
-
-    @SubscribeEvent
-    public static void onServerStarted(ServerStartedEvent event) {
-        Level level = event.getServer().getLevel(ModLevels.BLOCKLEVEL_1);
-        if (level != null) {
-            wasDay = isDay(level);
-        }
+        ChunkPos chunk = ChunkPos.containing(pos);
+        List<BlockPos> positions = DETECTORS.get(chunk);
+        if (positions == null) return; // The chunk's initial scan will pick it up.
+        if (!oldState.is(block) && !positions.contains(pos)) positions.add(pos.immutable());
+        PENDING.add(chunk);
     }
 
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
-        DETECTOR_BLOCKS.clear();
+        DETECTORS.clear();
+        PENDING.clear();
+        WAITING_FOR_NEIGHBORS.clear();
+        wasDay = false;
     }
 
     @SubscribeEvent
-    public static void onDayNightChanged(LevelTickEvent.Pre event) {
-        Level level = event.getLevel();
-        if (level.isClientSide() || !level.dimension().equals(ModLevels.BLOCKLEVEL_1)) {
-            return;
-        }
-        boolean isDay = isDay(level);
-        if (wasDay == isDay) {
-            return;
-        }
-        wasDay = isDay;
-
-        long startTime = System.currentTimeMillis();
-        // Single-threaded server: chunk load/unload events cannot interleave here,
-        // and getChunkNow never force-loads a chunk.
-        for (ChunkPos pos : DETECTOR_BLOCKS.keySet()) {
-            LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x(), pos.z());
-            if (chunk != null) {
-                applyDayState(chunk, isDay);
+    public static void onLevelTick(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != ModLevels.BLOCKLEVEL_1) return;
+        boolean day = level.isBrightOutside();
+        if (wasDay != day) {
+            wasDay = day;
+            WAITING_FOR_NEIGHBORS.clear();
+            DETECTORS.forEach((pos, lights) -> {
+                if (lights.isEmpty()) return;
+                if (level.areEntitiesActuallyLoadedAndTicking(pos)) PENDING.addFirst(pos);
+                else PENDING.add(pos);
+            });
+            // A player should see the change locally even with a large view distance.
+            for (var player : level.players()) {
+                ChunkPos pos = player.chunkPosition();
+                if (DETECTORS.containsKey(pos)) PENDING.addFirst(pos);
             }
         }
-        long time = System.currentTimeMillis() - startTime;
-        Blockrooms.LOGGER.info("Took {}ms for BlockLevel 1 to handle one cycle", time);
+        int count = Math.min(PENDING.size(), CHUNKS_PER_TICK);
+        for (int i = 0; i < count; i++) {
+            ChunkPos pos = PENDING.removeFirst();
+            LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x(), pos.z());
+            if (chunk == null) {
+                PENDING.add(pos); // Not yet FULL; unload removes it if the ticket expires.
+                continue;
+            }
+            applyDayState(level, chunk, day);
+        }
     }
 
-    private static void applyDayState(LevelChunk chunk, boolean isDay) {
-        List<BlockPos> positions = DETECTOR_BLOCKS.get(chunk.getPos());
-        if (positions == null || positions.isEmpty()) {
-            return;
-        }
-        Iterator<BlockPos> it = positions.iterator();
+    private static void applyDayState(ServerLevel level, LevelChunk chunk, boolean day) {
+        var it = DETECTORS.get(chunk.getPos()).iterator();
         while (it.hasNext()) {
             BlockPos pos = it.next();
             BlockState state = chunk.getBlockState(pos);
-
-            if (!isValidDetectorBlock(state)) {
-                it.remove(); // stale entry (block removed/moved by a non-tracked source)
+            if (!isDetector(state)) {
+                it.remove();
                 continue;
             }
-            if (state.getValue(LIT) == isDay) {
-                continue;
+            boolean lit = day;
+            if (!day && state.is(ModBlocks.DETECTOR_REDSTONE_LAMP_BLOCK)) {
+                // Redstone can read through a conductor. Never generate a neighboring chunk for a lamp.
+                if (!canReadSignal(level, pos)) {
+                    WAITING_FOR_NEIGHBORS.add(chunk.getPos());
+                    continue;
+                }
+                lit = level.hasNeighborSignal(pos);
             }
-            chunk.getLevel().scheduleTick(pos, state.getBlock(), 20);
-//            BlockState newState = state.setValue(LIT, isDay);
-//            chunk.setBlockState(pos, newState);
-//            chunk.getLevel().sendBlockUpdated(pos, state, newState, Block.UPDATE_CLIENTS);
+            if (state.getValue(LIT) != lit) {
+                // Only LIT changes. Notify clients and the light engine without re-queuing onPlace.
+                level.setBlock(pos, state.setValue(LIT, lit),
+                        Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SKIP_ON_PLACE);
+            }
         }
     }
 
-    private static boolean isValidDetectorBlock(BlockState state) {
+    private static boolean canReadSignal(ServerLevel level, BlockPos pos) {
+        int minX = (pos.getX() - 2) >> 4, maxX = (pos.getX() + 2) >> 4;
+        int minZ = (pos.getZ() - 2) >> 4, maxZ = (pos.getZ() + 2) >> 4;
+        if (minX == maxX && minZ == maxZ) return true;
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                if (level.getChunkSource().getChunkNow(x, z) == null) return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isDetector(BlockState state) {
         return state.is(ModBlocks.DETECTOR_TORCH) || state.is(ModBlocks.DETECTOR_WALL_TORCH)
                 || state.is(ModBlocks.DETECTOR_REDSTONE_LAMP_BLOCK);
-    }
-
-    private static boolean isDay(Level level) {
-        return level.isBrightOutside();
-    }
-
-    private static Level toServerLevel(LevelAccessor accessor) {
-        if (!(accessor instanceof Level level) || level.isClientSide()) {
-            return null;
-        }
-        return level;
     }
 }
