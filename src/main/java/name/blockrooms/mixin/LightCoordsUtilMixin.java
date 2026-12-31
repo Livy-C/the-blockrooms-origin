@@ -13,9 +13,8 @@ import org.spongepowered.asm.mixin.injection.At;
 public class LightCoordsUtilMixin {
     @ModifyReturnValue(method = "getLightCoords(Lnet/minecraft/util/LightCoordsUtil$BrightnessGetter;Lnet/minecraft/world/level/BlockAndLightGetter;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;)I", at = @At("RETURN"))
     private static int modifyLightCoords(int original, LightCoordsUtil.BrightnessGetter brightnessGetter, BlockAndLightGetter level, BlockState state, BlockPos pos) {
-        int sky = LightCoordsUtil.sky(original);
-        int block = LightCoordsUtil.block(original);
         int modified = DynamicLightingHandler.getLightWithOcclusion(level, pos);
-        return LightCoordsUtil.pack(Math.max(block, modified), sky);
+        if (modified == 0 || modified <= LightCoordsUtil.block(original)) return original;
+        return LightCoordsUtil.pack(modified, LightCoordsUtil.sky(original));
     }
 }
