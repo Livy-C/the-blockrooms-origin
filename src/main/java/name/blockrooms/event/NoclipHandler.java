@@ -1,10 +1,16 @@
 package name.blockrooms.event;
 
 import name.blockrooms.block.ModBlocks;
+import name.blockrooms.environment.NoclipPoint;
 import name.blockrooms.util.ModLevels;
 import name.blockrooms.util.TeleportUtils;
+import name.blockrooms.world.generator.BlockLevel4Generator;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.Level;
@@ -16,42 +22,118 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import org.jspecify.annotations.Nullable;
+
+import java.util.List;
 
 @EventBusSubscriber
 public class NoclipHandler {
     private static final int CHECK_INTERVAL = 20;
     private static final String LAST_ATTEMPT = "blockrooms.last_noclip_attempt";
+    private static final List<ResourceKey<Level>> MAIN = List.of(ModLevels.BLOCKLEVEL_0, ModLevels.BLOCKLEVEL_1,
+            ModLevels.BLOCKLEVEL_2, ModLevels.BLOCKLEVEL_3, ModLevels.BLOCKLEVEL_4);
+    private record Exit(ResourceKey<Level> target, double chance) {}
 
     @SubscribeEvent
     public static void onPlayerTick(PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer player) || player.isSpectator() || !player.isAlive()) return;
-        if (player.level().dimension().equals(ModLevels.BLOCKLEVEL_3)) {
-            if (player.horizontalCollision) {
-                BlockPos wall = BlockPos.containing(player.getEyePosition().add(player.getLookAngle().scale(0.4)));
-                if (isMineExit(player.level().getBlockState(wall))) {
-                    TeleportUtils.teleportPlayer(player, ModLevels.BLOCKLEVEL_4);
-                }
+        var dimension = player.level().dimension();
+        if (dimension.equals(ModLevels.BLOCKLEVEL_3) && player.horizontalCollision) {
+            BlockPos wall = BlockPos.containing(player.getEyePosition().add(player.getLookAngle().scale(0.4)));
+            if (isMineExit(player.level().getBlockState(wall))) {
+                travel(player, ModLevels.BLOCKLEVEL_4);
+                return;
             }
-        } else if (player.tickCount % CHECK_INTERVAL == 0) {
-            tryNoclip(player);
+        }
+        if (player.tickCount % 100 == 0 && MAIN.contains(dimension) && player.getRandom().nextInt(8) == 0) {
+            spawnTransient(player);
+        }
+        if (player.tickCount % 4 == 0) tryNoclip(player);
+    }
+
+    // 只在已加载、可从侧面进入的墙上生成，不挖空方块，也不在玩家脚下开洞。
+    private static void spawnTransient(ServerPlayer player) {
+        var level = player.level();
+        var random = player.getRandom();
+        for (int attempt = 0; attempt < 16; attempt++) {
+            var pos = player.blockPosition().offset(random.nextInt(31) - 15, 0, random.nextInt(31) - 15);
+            if (pos.distSqr(player.blockPosition()) < 25 || !level.isLoaded(pos)) continue;
+            var wall = level.getBlockState(pos);
+            if (wall.is(Blocks.BEDROCK) || !wall.isCollisionShapeFullBlock(level, pos)) continue;
+            for (var direction : Direction.Plane.HORIZONTAL) {
+                var front = pos.relative(direction);
+                if (!level.isLoaded(front) || !TeleportUtils.isSafe(level, front)) continue;
+                long expiry = level.getGameTime() + 400 + random.nextInt(801);
+                if (new NoclipPoint(pos, expiry).change(level, false)) return;
+            }
         }
     }
 
+    /** 返回本次是否满足卡出条件并已判定；按键与自动判定共享同一冷却。 */
     public static boolean tryNoclip(ServerPlayer player) {
-        if (player.isSpectator() || !player.isAlive()) return false;
-        Level level = player.level();
-        if (!level.dimension().equals(Level.OVERWORLD) && !level.dimension().equals(ModLevels.BLOCKLEVEL_0)) return false;
-        BlockPos pos = BlockPos.containing(player.getEyePosition());
-        BlockState state = level.getBlockState(pos);
-        if (!state.isSuffocating(level, pos)) return false;
+        if (player.isSpectator() || !player.isAlive() || player.isSleeping()) return false;
+        var level = player.level();
         boolean overworld = level.dimension().equals(Level.OVERWORLD);
-        if (!overworld && !state.is(ModBlocks.NOCLIP_POINT)) return false;
+        if (!overworld && !MAIN.contains(level.dimension())) return false;
         long now = level.getGameTime();
         var data = player.getPersistentData();
-        if (now - data.getLongOr(LAST_ATTEMPT, -CHECK_INTERVAL) < CHECK_INTERVAL) return false;
+        long elapsed = now - data.getLongOr(LAST_ATTEMPT, -CHECK_INTERVAL);
+        if (elapsed >= 0 && elapsed < CHECK_INTERVAL) return false;
+        var exit = destination(player, now);
+        if (exit == null) return false;
         data.putLong(LAST_ATTEMPT, now);
-        if (player.getRandom().nextDouble() < (overworld ? 0.2 : 0.95)) {
-            TeleportUtils.teleportPlayer(player, overworld ? ModLevels.BLOCKLEVEL_0 : ModLevels.BLOCKLEVEL_1);
+        if (player.getRandom().nextDouble() < exit.chance()) travel(player, exit.target());
+        return true;
+    }
+
+    private static @Nullable Exit destination(ServerPlayer player, long now) {
+        var level = player.level();
+        var from = level.dimension();
+        NoclipPoint inside = null;
+        boolean overlaps = false;
+        // 略微收缩，排除贴墙或正常站在地面上的接触。用原方块形状而非已经消失的碰撞箱。
+        var box = player.getBoundingBox().deflate(1.0E-5);
+        for (var pos : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ),
+                BlockPos.containing(box.maxX, box.maxY, box.maxZ))) {
+            var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk == null) continue;
+            var state = chunk.getBlockState(pos);
+            // 兼容旧存档中 EXIT 门后的无碰撞方块。
+            if (from.equals(ModLevels.BLOCKLEVEL_0) && state.is(ModBlocks.NOCLIP_POINT)) return new Exit(ModLevels.BLOCKLEVEL_1, 0.95);
+            if (state.isAir() || !state.isCollisionShapeFullBlock(level, pos)) continue;
+            overlaps = true;
+            if (from.equals(Level.OVERWORLD)) return new Exit(ModLevels.BLOCKLEVEL_0, 0.2);
+            if (from.equals(ModLevels.BLOCKLEVEL_3) && state.is(BlockTags.LEAVES)) return new Exit(ModLevels.BLOCKLEVEL_4, 0.95);
+            if (from.equals(ModLevels.BLOCKLEVEL_4) && !chunk.getAllReferences().isEmpty()
+                    && BlockLevel4Generator.isVillageHouse(level.structureManager(), pos)) return new Exit(ModLevels.BLOCKLEVEL_1, 0.95);
+            if (inside == null) inside = NoclipPoint.at(chunk, pos, now);
+        }
+        if (!overlaps) return null;
+        // 卡出点只让进入方块更容易。沙砾、活塞等造成的真实重叠也能触发普通卡出。
+        if (inside == null) return new Exit(randomTarget(from, player.getRandom()), 0.2);
+        if (!inside.stable()) return new Exit(randomTarget(from, player.getRandom()), 0.95);
+        if (from.equals(ModLevels.BLOCKLEVEL_0) || from.equals(ModLevels.BLOCKLEVEL_4)) {
+            return new Exit(ModLevels.BLOCKLEVEL_1, 0.95);
+        }
+        if (from.equals(ModLevels.BLOCKLEVEL_3)) return new Exit(ModLevels.BLOCKLEVEL_4, 0.95);
+        // 其他稳定点固定目的域层，但不固定落点。
+        return new Exit(randomTarget(from, RandomSource.create(level.getSeed() ^ inside.base().asLong())), 0.95);
+    }
+
+    private static ResourceKey<Level> randomTarget(ResourceKey<Level> from, RandomSource random) {
+        int roll = random.nextInt(100);
+        if (roll == 0) return Level.OVERWORLD;
+        if (roll == 1) return ModLevels.BLOCKLEVEL_NULL;
+        return MAIN.get((MAIN.indexOf(from) + 1 + random.nextInt(MAIN.size() - 1)) % MAIN.size());
+    }
+
+    private static boolean travel(ServerPlayer player, ResourceKey<Level> target) {
+        boolean leaving = ModLevels.isInBlockrooms(player);
+        if (!TeleportUtils.noclip(player, target)) return false;
+        if (leaving && !player.isCreative()) {
+            var food = player.getFoodData();
+            food.setFoodLevel(target.equals(Level.OVERWORLD) ? 20 : Math.max(0, food.getFoodLevel() - 2));
+            food.setSaturation(Math.min(food.getSaturationLevel(), food.getFoodLevel()));
         }
         return true;
     }
@@ -62,7 +144,7 @@ public class NoclipHandler {
                 || event.getHand() != InteractionHand.MAIN_HAND || event.getUseBlock().isFalse()
                 || !player.level().dimension().equals(ModLevels.BLOCKLEVEL_3)
                 || !isMineExit(player.level().getBlockState(event.getPos()))) return;
-        if (TeleportUtils.teleportPlayer(player, ModLevels.BLOCKLEVEL_4)) {
+        if (travel(player, ModLevels.BLOCKLEVEL_4)) {
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
         }

@@ -3,6 +3,7 @@ package name.blockrooms.world.generator;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import name.blockrooms.block.ModBlocks;
+import name.blockrooms.environment.NoclipPoint;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -128,6 +129,7 @@ public class BlockLevel0Generator extends SimpleGenerator {
 
         chunk.setBlockState(pos, ModBlocks.NOCLIP_POINT.get().defaultBlockState(), Block.UPDATE_NONE);
         chunk.setBlockState(pos.above(), ModBlocks.NOCLIP_POINT.get().defaultBlockState(), Block.UPDATE_NONE);
+        NoclipPoint.generate(chunk, pos);
         chunk.setBlockState(pos.relative(direction),
                 Blocks.OAK_DOOR.defaultBlockState().setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER)
                         .setValue(DoorBlock.FACING, direction.getOpposite()), Block.UPDATE_NONE);

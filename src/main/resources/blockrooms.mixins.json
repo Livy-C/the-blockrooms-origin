@@ -3,6 +3,7 @@
     "package": "name.blockrooms.mixin",
     "compatibilityLevel": "JAVA_21",
     "mixins": [
+        "BlockCollisionsMixin",
         "ChunkGeneratorMixin",
         "FireworkRocketEntityMixin",
         "RecipeCraftingHolderMixin",

@@ -3,6 +3,7 @@ package name.blockrooms.world.generator;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import name.blockrooms.Blockrooms;
+import name.blockrooms.environment.NoclipPoint;
 import name.blockrooms.mixin.StructureTemplateMixin;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -213,6 +214,7 @@ public class BlockLevel3Generator extends SimpleGenerator {
             if (chunk.getBlockState(exit).is(Blocks.STONE) && chunk.getBlockState(front).isAir()
                     && chunk.getBlockState(front.below()).isAir() && chunk.getBlockState(front.below(2)).is(Blocks.STONE)) {
                 level.setBlock(exit, Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true), Block.UPDATE_NONE);
+                NoclipPoint.generate(chunk, exit.below());
             }
         }
     }

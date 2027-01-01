@@ -23,9 +23,7 @@ public record NoclipPayload() implements CustomPacketPayload {
 
     public static void handleServer(final NoclipPayload payload, final IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (context.player() instanceof ServerPlayer player && NoclipHandler.tryNoclip(player)) {
-                player.causeFoodExhaustion(3);
-            }
+            if (context.player() instanceof ServerPlayer player) NoclipHandler.tryNoclip(player);
         });
     }
 }

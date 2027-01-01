@@ -1,6 +1,7 @@
 package name.blockrooms.util;
 
 import name.blockrooms.block.ModBlocks;
+import name.blockrooms.world.generator.BlockLevelNullGenerator;
 import name.blockrooms.world.generator.TheGalleryGenerator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -25,8 +26,24 @@ public class TeleportUtils {
     public static final Map<ResourceKey<Level>, UnaryOperator<Vec3>> STANDARD_TARGET = new HashMap<>();
 
     public static boolean teleportPlayer(Entity entity, ResourceKey<Level> level) {
-        Vec3 pos = STANDARD_TARGET.getOrDefault(level, UnaryOperator.identity()).apply(entity.position());
-        if (level.equals(ModLevels.BLOCKLEVEL_4)) {
+        return teleportNear(entity, level, entity.position());
+    }
+
+    /** 卡出落点不沿用原域层坐标；固定传送器与原有传送入口不受影响。 */
+    public static boolean noclip(Entity entity, ResourceKey<Level> level) {
+        var random = entity.getRandom();
+        if (level.equals(ModLevels.BLOCKLEVEL_NULL)) {
+            int radius = BlockLevelNullGenerator.PLATFORM_HALF - 1;
+            return teleportPlayer(entity, level, new Vec3(random.nextInt(2 * radius + 1) - radius,
+                    BlockLevelNullGenerator.PLATFORM_Y + 1, random.nextInt(2 * radius + 1) - radius));
+        }
+        Vec3 center = new Vec3(random.nextInt(513) - 256, 0, random.nextInt(513) - 256);
+        return teleportNear(entity, level, center);
+    }
+
+    private static boolean teleportNear(Entity entity, ResourceKey<Level> level, Vec3 origin) {
+        Vec3 pos = STANDARD_TARGET.getOrDefault(level, UnaryOperator.identity()).apply(origin);
+        if (level.equals(ModLevels.BLOCKLEVEL_4) || level.equals(Level.OVERWORLD)) {
             // 随机地形的地表不一定在 Y64。仅默认入口找地表，不改写指定坐标的传送器。
             ServerLevel target = destination(entity, level);
             if (target == null) return false;
