@@ -9,7 +9,9 @@ import name.blockrooms.event.level.BlockLevel1LightHandler;
 import name.blockrooms.mixin.StructureTemplateMixin;
 import name.blockrooms.util.ModLevels;
 import name.blockrooms.world.structure.BlockLevel1BetaBasePiece;
+import name.blockrooms.world.structure.BlockLevel1BetaBaseStructure;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
@@ -206,27 +208,26 @@ public class BlockLevel1Generator extends SimpleGenerator {
     }
 
     /**
-     * 电梯竖井宿主只选大厅（LOBBY，且非植物房）。
-     * 竖井模板 9×22×9 会覆盖房间中央：营地/无人基地为实心或摆满家具的房间，
-     * 被挖穿会呈现"只生成一部分"；大厅中庭被竖井替换则是预期设计（电梯在大厅中央）。
-     * 植物房只有东西向开口，竖井会截断通道，也不选。
-     * 4×4 网格内若无可用大厅（极罕见）返回 null，该段不放电梯。
+     * 电梯只替换三层普通柱厅的中庭，不切穿喷泉、图书馆或双向通道。
+     * 从种子选出的起点遍历整个网格，避免重复抽到同一候选而漏掉可用的大厅。
      */
     public static @Nullable BlockPos shaftCenter(long seed, int segment, int chunkX, int chunkZ) {
         int gx = Math.floorDiv(chunkX, SHAFT_GRID);
         int gz = Math.floorDiv(chunkZ, SHAFT_GRID);
         long base = hash3(seed, gx, gz, segment, 0x1B9L);
-        for (int attempt = 0; attempt < SHAFT_GRID * SHAFT_GRID; attempt++) {
+        int count = SHAFT_GRID * SHAFT_GRID;
+        // 先按旧顺序选择，旧序列可能重复，最后补查剩余格。
+        for (int attempt = 0; attempt < count * 2; attempt++) {
             long h = base + attempt * 0x9E3779B97F4A7C15L;
-            int cx = gx * SHAFT_GRID + (int) ((h >>> 16) % SHAFT_GRID);
-            int cz = gz * SHAFT_GRID + (int) ((h >>> 32) % SHAFT_GRID);
+            int cx = gx * SHAFT_GRID + (attempt < count ? (int) ((h >>> 16) % SHAFT_GRID) : (attempt - count) % SHAFT_GRID);
+            int cz = gz * SHAFT_GRID + (attempt < count ? (int) ((h >>> 32) % SHAFT_GRID) : (attempt - count) / SHAFT_GRID);
             boolean usable = true;
             for (int f = 0; f < FLOORS_PER_SHAFT; f++) {
                 int fl = segment * FLOORS_PER_SHAFT + f;
                 if (fl >= FLOORS) break;
                 RoomType t = roomType(seed, fl, cx, cz);
                 if (t != RoomType.LOBBY
-                        || pickTemplate(seed, t, fl, cx, cz).equals(TPL_PLANT_ROOM)) {
+                        || !pickTemplate(seed, t, fl, cx, cz).equals(TPL_LOBBY_PILLAR)) {
                     usable = false;
                     break;
                 }
@@ -246,6 +247,14 @@ public class BlockLevel1Generator extends SimpleGenerator {
      */
     private static Rotation pickRotation(long seed, int floor, int chunkX, int chunkZ,
                                          RoomType type, boolean naturalX) {
+        // 混凝土廊本身占据出口房的西墙，另三面须能从相邻房间进入。
+        if (roomType(seed, floor, chunkX - 1, chunkZ) == RoomType.EXIT) {
+            return naturalX ? Rotation.NONE : Rotation.CLOCKWISE_90;
+        }
+        if (roomType(seed, floor, chunkX, chunkZ - 1) == RoomType.EXIT
+                || roomType(seed, floor, chunkX, chunkZ + 1) == RoomType.EXIT) {
+            return naturalX ? Rotation.CLOCKWISE_90 : Rotation.NONE;
+        }
         if (type != RoomType.LOBBY && chainOnAxis(seed, floor, chunkX, chunkZ, type, naturalX)) {
             return Rotation.NONE; // 链保持自然朝向（所有模板自然朝向均为 NONE）
         }
@@ -272,7 +281,7 @@ public class BlockLevel1Generator extends SimpleGenerator {
      * 只给确定性得分：4 向房间（大厅/无人基地）必连通 +2；
      * 2 向房间只在其自然朝向与该轴匹配时 +2（走廊/画廊/植物房自然东西向，营地自然南北向）。
      * 不给"异向邻居可能旋转过来"的不确定分——模拟显示那反而增加死路。
-     * 出口房间(实心盒)不计分。
+     * 出口房间在 pickRotation 中优先处理。
      */
     private static int axisScore(long seed, int floor, int chunkX, int chunkZ, boolean xAxis) {
         int score = 0;
@@ -311,16 +320,17 @@ public class BlockLevel1Generator extends SimpleGenerator {
      * （z=0..4 与 z=11..15，或旋转后 x 方向）补成方解石，避免侧面漏空成虚空。
      */
     private static void fillGallerySide(WorldGenLevel level, BlockPos origin, int baseY, boolean xAxis,
-                                        BoundingBox baseBox) {
+                                        @Nullable BoundingBox baseBox) {
         BlockState calcite = Blocks.CALCITE.defaultBlockState();
         int base = (xAxis ? origin.getX() : origin.getZ()) - 5; // 模板偏移前的起点
-        for (int strip : new int[]{0, 1, 2, 3, 4, 11, 12, 13, 14, 15}) {
+        for (int strip = 0; strip < 16; strip++) {
             for (int d = 0; d < 16; d++) {
-                for (int y = 0; y < 7; y++) {
+                // 模板只有六格高，中间六列也需补第七格顶板。
+                for (int y = strip >= 5 && strip < 11 ? 6 : 0; y < FLOOR_HEIGHT; y++) {
                     BlockPos p = xAxis
                             ? new BlockPos(base + strip, baseY + y, origin.getZ() + d)
                             : new BlockPos(origin.getX() + d, baseY + y, base + strip);
-                    if (baseBox.isInside(p)) continue;
+                    if (baseBox != null && baseBox.isInside(p)) continue;
                     level.setBlock(p, calcite, Block.UPDATE_NONE);
                 }
             }
@@ -342,12 +352,10 @@ public class BlockLevel1Generator extends SimpleGenerator {
         return new BlockPos(x, 1, z);
     }
 
-    /** 基地占据的生成范围（y 0..FLOOR_HEIGHT），模板房间在此范围内跳过，避免覆盖基地 */
+    /** 结构实际可写范围为 y 1..FLOOR_HEIGHT，不跳过底层地板。 */
     public static BoundingBox betaBaseBox(long seed) {
         BlockPos center = betaBaseCenter(seed);
-        return BoundingBox.fromCorners(
-                center.offset(-BlockLevel1BetaBasePiece.HALF, 0, -BlockLevel1BetaBasePiece.HALF),
-                center.offset(BlockLevel1BetaBasePiece.HALF, 8, BlockLevel1BetaBasePiece.HALF));
+        return BlockLevel1BetaBasePiece.bounds(center);
     }
 
     // ------------------------------------------------------------------
@@ -368,7 +376,7 @@ public class BlockLevel1Generator extends SimpleGenerator {
     }
 
     private void placeTemplateLocal(WorldGenLevel level, ChunkAccess chunk, Identifier tplId,
-                                    BlockPos origin, Rotation rotation) {
+                                    BlockPos origin, Rotation rotation, @Nullable BoundingBox baseBox) {
         StructureTemplate tpl = loadTemplate(level, tplId);
         if (tpl == null) return;
         StructureTemplateMixin access = (StructureTemplateMixin) (Object) tpl;
@@ -379,13 +387,14 @@ public class BlockLevel1Generator extends SimpleGenerator {
         StructurePlaceSettings settings = new StructurePlaceSettings().setRotation(rotation);
         BlockPos zero = tpl.getZeroPositionWithTransform(origin, Mirror.NONE, rotation);
         List<StructureBlockInfo> infos = palettes.getFirst().blocks();
-        BoundingBox baseBox = betaBaseBox(level.getSeed());
+        // 电梯 NBT 的第 22 层是 9×9 空气，不能让它抹掉下一段的地板。
+        int endY = tplId.equals(TPL_ELEVATOR) ? origin.getY() + SHAFT_SEG_HEIGHT : getGenDepth();
         int placed = 0;
         for (StructureBlockInfo info : infos) {
             BlockPos p = StructureTemplate.calculateRelativePosition(settings, info.pos()).offset(zero);
             if (p.getX() >> 4 != cp.x() || p.getZ() >> 4 != cp.z()) continue;
-            if (p.getY() < 0 || p.getY() >= getGenDepth()) continue;
-            if (baseBox.isInside(p)) continue;
+            if (p.getY() < 0 || p.getY() >= endY) continue;
+            if (baseBox != null && baseBox.isInside(p)) continue;
             BlockState state = BlockLevel1LightHandler.initialLightState(info.state().rotate(rotation));
             level.setBlock(p, state, Block.UPDATE_NONE);
             placed++;
@@ -422,7 +431,8 @@ public class BlockLevel1Generator extends SimpleGenerator {
             int ex = Mth.floor(world.x) >> 4;
             int ez = Mth.floor(world.z) >> 4;
             if (ex != cp.x() || ez != cp.z()) continue;
-            if (world.y < 0 || world.y >= getGenDepth()) continue;
+            if (world.y < 0 || world.y >= endY) continue;
+            if (baseBox != null && baseBox.isInside(BlockPos.containing(world))) continue;
             // 模板 NBT 里保存了原实体的 UUID；同一模板被多次放置时会重复 UUID（服务器报
             // "UUID of added entity already exists"），这里去掉后由实体自身生成新 UUID。
             CompoundTag entityNbt = e.nbt.copy();
@@ -462,17 +472,20 @@ public class BlockLevel1Generator extends SimpleGenerator {
         ChunkPos cp = chunk.getPos();
         long seed = level.getSeed();
         RegionType region = regionType(seed, Math.floorDiv(cp.x(), REGION_SIZE), Math.floorDiv(cp.z(), REGION_SIZE));
+        // 以实际结构引用为准；关闭结构或数据包移除基地时不能留下一个空洞。
+        boolean hasBase = structureManager.shouldGenerateStructures()
+                && !structureManager.startsForStructure(cp, s -> s instanceof BlockLevel1BetaBaseStructure).isEmpty();
+        BoundingBox baseBox = hasBase ? betaBaseBox(seed) : null;
         Blockrooms.LOGGER.debug("BL1-GEN: chunk {},{} region={}", cp.x(), cp.z(), region);
         switch (region) {
-            case R48 -> placeRegion48(level, chunk, cp, seed);
-            case R32 -> placeRegion32(level, chunk, cp, seed);
-            case R16 -> placeRegion16(level, chunk, cp, seed);
+            case R48 -> placeRegion48(level, chunk, cp, baseBox);
+            case R32 -> placeRegion32(level, chunk, cp, seed, baseBox);
+            case R16 -> placeRegion16(level, chunk, cp, seed, baseBox);
         }
         super.applyBiomeDecoration(level, chunk, structureManager);
     }
 
-    private void placeRegion16(WorldGenLevel level, ChunkAccess chunk, ChunkPos cp, long seed) {
-        BoundingBox baseBox = betaBaseBox(seed);
+    private void placeRegion16(WorldGenLevel level, ChunkAccess chunk, ChunkPos cp, long seed, @Nullable BoundingBox baseBox) {
         for (int floor = 0; floor < FLOORS; floor++) {
             int baseY = floor * FLOOR_HEIGHT;
             try {
@@ -483,14 +496,8 @@ public class BlockLevel1Generator extends SimpleGenerator {
                 }
                 Identifier tpl = pickTemplate(seed, type, floor, cp.x(), cp.z());
                 // 朝向由四邻开口情况决定（见 pickRotation），避免"门对墙"死路。
-                Rotation rotation = Rotation.NONE;
-                boolean twoWay = type == RoomType.CORRIDOR || type == RoomType.GALLERY
-                        || (type == RoomType.VAULT && tpl.equals(TPL_CAMP))
-                        || (type == RoomType.LOBBY && tpl.equals(TPL_PLANT_ROOM));
-                if (twoWay) {
-                    boolean naturalX = !tpl.equals(TPL_CAMP);
-                    rotation = pickRotation(seed, floor, cp.x(), cp.z(), type, naturalX);
-                }
+                Rotation rotation = isTwoWay(type, tpl)
+                        ? pickRotation(seed, floor, cp.x(), cp.z(), type, !tpl.equals(TPL_CAMP)) : Rotation.NONE;
                 BlockPos origin = new BlockPos(cp.getMinBlockX(), baseY, cp.getMinBlockZ());
                 if (tpl.equals(TPL_GALLERY)) {
                     // 画廊模板 16×6×6，通道开口在 z=2,3：偏移 +5 使通道居中(z=7,8)与邻居开口对齐；
@@ -498,7 +505,7 @@ public class BlockLevel1Generator extends SimpleGenerator {
                     origin = rotation == Rotation.NONE ? origin.offset(0, 0, 5) : origin.offset(5, 0, 0);
                     fillGallerySide(level, origin, baseY, rotation == Rotation.CLOCKWISE_90, baseBox);
                 }
-                placeTemplateLocal(level, chunk, tpl, origin, rotation);
+                placeTemplateLocal(level, chunk, tpl, origin, rotation, baseBox);
             } catch (Exception e) {
                 Blockrooms.LOGGER.error("BL1-GEN: chunk {},{} floor {} EXCEPTION: {}", cp.x(), cp.z(), floor, e.toString());
                 for (StackTraceElement el : e.getStackTrace()) {
@@ -513,37 +520,76 @@ public class BlockLevel1Generator extends SimpleGenerator {
             BlockPos center = shaftCenter(seed, segment, cp.x(), cp.z());
             if (center != null && center.getX() == cp.x() && center.getZ() == cp.z()) {
                 int segY = segment * SHAFT_SEG_HEIGHT;
+                if (baseBox != null && segY <= baseBox.maxY()
+                        && baseBox.intersects(cp.getMinBlockX() + 3, cp.getMinBlockZ() + 3,
+                        cp.getMinBlockX() + 11, cp.getMinBlockZ() + 11)) continue;
                 placeTemplateLocal(level, chunk, TPL_ELEVATOR,
-                        new BlockPos(cp.getMinBlockX() + 3, segY, cp.getMinBlockZ() + 3), Rotation.NONE);
+                        new BlockPos(cp.getMinBlockX() + 3, segY, cp.getMinBlockZ() + 3), Rotation.NONE, baseBox);
             }
         }
         sealTop(level, cp, FLOORS * FLOOR_HEIGHT);
     }
 
-    private void placeRegion32(WorldGenLevel level, ChunkAccess chunk, ChunkPos cp, long seed) {
+    private static boolean isTwoWay(RoomType type, Identifier tpl) {
+        return type == RoomType.CORRIDOR || type == RoomType.GALLERY || tpl.equals(TPL_CAMP) || tpl.equals(TPL_PLANT_ROOM);
+    }
+
+    // 32 格厅的门位于 15/16，与相邻小房间的 7/8、23/24 完全错开。
+    // 只在大区边缘按邻居实际朝向补门，不读取或改写尚未生成的邻区块。
+    private static void connectSmallRooms(WorldGenLevel level, ChunkPos cp, long seed, @Nullable BoundingBox baseBox) {
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            int x = cp.x() + side.getStepX();
+            int z = cp.z() + side.getStepZ();
+            if (regionType(seed, Math.floorDiv(x, REGION_SIZE), Math.floorDiv(z, REGION_SIZE)) != RegionType.R16) continue;
+            boolean alongX = side.getAxis() == Direction.Axis.X;
+            for (int floor = 0; floor < FLOORS; floor++) {
+                RoomType type = roomType(seed, floor, x, z);
+                Identifier tpl = pickTemplate(seed, type, floor, x, z);
+                if (type == RoomType.EXIT && side == Direction.EAST) continue;
+                if (isTwoWay(type, tpl)) {
+                    boolean naturalX = !tpl.equals(TPL_CAMP);
+                    Rotation rot = pickRotation(seed, floor, x, z, type, naturalX);
+                    if ((naturalX == (rot == Rotation.NONE)) != alongX) continue;
+                }
+                for (int d = 7; d <= 8; d++) {
+                    int dx = alongX ? (side == Direction.EAST ? 15 : 0) : d;
+                    int dz = alongX ? d : (side == Direction.SOUTH ? 15 : 0);
+                    for (int y = 1; y <= 3; y++) {
+                        BlockPos p = new BlockPos(cp.getMinBlockX() + dx, floor * FLOOR_HEIGHT + y, cp.getMinBlockZ() + dz);
+                        if ((baseBox == null || !baseBox.isInside(p)) && level.getBlockState(p).is(Blocks.QUARTZ_BRICKS)) {
+                            level.setBlock(p, Blocks.CAVE_AIR.defaultBlockState(), Block.UPDATE_NONE);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void placeRegion32(WorldGenLevel level, ChunkAccess chunk, ChunkPos cp, long seed, @Nullable BoundingBox baseBox) {
         int gx = Math.floorDiv(cp.x(), 2);
         int gz = Math.floorDiv(cp.z(), 2);
         BlockPos groupOrigin = new BlockPos(gx * 32, 0, gz * 32);
         for (int floor = 0; floor < FLOORS; floor++) {
             int baseY = floor * FLOOR_HEIGHT;
             Identifier tpl = LOBBY_32[(int) (hash3(seed, gx, gz, floor, 0x1BBL) % LOBBY_32.length)];
-            placeTemplateLocal(level, chunk, tpl, groupOrigin.offset(0, baseY, 0), Rotation.NONE);
+            placeTemplateLocal(level, chunk, tpl, groupOrigin.offset(0, baseY, 0), Rotation.NONE, baseBox);
         }
+        connectSmallRooms(level, cp, seed, baseBox);
         sealTop(level, cp, FLOORS * FLOOR_HEIGHT);
     }
 
-    private void placeRegion48(WorldGenLevel level, ChunkAccess chunk, ChunkPos cp, long seed) {
+    private void placeRegion48(WorldGenLevel level, ChunkAccess chunk, ChunkPos cp, @Nullable BoundingBox baseBox) {
         int gx = Math.floorDiv(cp.x(), 3);
         int gz = Math.floorDiv(cp.z(), 3);
         BlockPos groupOrigin = new BlockPos(gx * 48, 0, gz * 48);
         for (int floor = 0; floor < FLOORS_48; floor++) {
             int baseY = floor * TPL_HEIGHT_48;
-            placeTemplateLocal(level, chunk, TPL_EXHIBIT, groupOrigin.offset(0, baseY, 0), Rotation.NONE);
+            placeTemplateLocal(level, chunk, TPL_EXHIBIT, groupOrigin.offset(0, baseY, 0), Rotation.NONE, baseBox);
         }
         sealTop(level, cp, FLOORS_48 * TPL_HEIGHT_48);
     }
 
-    private void placeExitRoom(WorldGenLevel level, ChunkAccess chunk, ChunkPos cp, int baseY, BoundingBox baseBox) {
+    private void placeExitRoom(WorldGenLevel level, ChunkAccess chunk, ChunkPos cp, int baseY, @Nullable BoundingBox baseBox) {
         int minX = cp.getMinBlockX();
         int minZ = cp.getMinBlockZ();
         int top = baseY + TPL_HEIGHT - 1;
@@ -552,27 +598,29 @@ public class BlockLevel1Generator extends SimpleGenerator {
             for (int z = 0; z < 16; z++) {
                 BlockPos floorPos = new BlockPos(minX + x, baseY, minZ + z);
                 BlockPos topPos = new BlockPos(minX + x, top, minZ + z);
-                if (!baseBox.isInside(floorPos)) {
+                if (baseBox == null || !baseBox.isInside(floorPos)) {
                     level.setBlock(floorPos, Blocks.QUARTZ_BLOCK.defaultBlockState(), Block.UPDATE_NONE);
                 }
-                if (!baseBox.isInside(topPos)) {
+                if (baseBox == null || !baseBox.isInside(topPos)) {
                     level.setBlock(topPos, Blocks.QUARTZ_BLOCK.defaultBlockState(), Block.UPDATE_NONE);
                 }
                 boolean wall = x == 0 || x == 15 || z == 0 || z == 15;
+                boolean entrance = (x == 15 && (z == 7 || z == 8))
+                        || ((z == 0 || z == 15) && (x == 7 || x == 8));
                 for (int y = 1; y < TPL_HEIGHT - 1; y++) {
                     BlockPos p = new BlockPos(minX + x, baseY + y, minZ + z);
-                    if (baseBox.isInside(p)) continue;
+                    if (baseBox != null && baseBox.isInside(p)) continue;
                     level.setBlock(p,
-                            wall ? Blocks.QUARTZ_BRICKS.defaultBlockState() : Blocks.CAVE_AIR.defaultBlockState(),
+                            wall && !(entrance && y <= 3) ? Blocks.QUARTZ_BRICKS.defaultBlockState() : Blocks.CAVE_AIR.defaultBlockState(),
                             Block.UPDATE_NONE);
                 }
             }
         }
-        placeTemplateLocal(level, chunk, TPL_EXIT, new BlockPos(minX, baseY, minZ + 4), Rotation.NONE);
+        placeTemplateLocal(level, chunk, TPL_EXIT, new BlockPos(minX, baseY, minZ + 4), Rotation.NONE, baseBox);
         for (int y = 1; y <= 3; y++) {
             for (int z = 6; z <= 7; z++) {
                 BlockPos tp = new BlockPos(minX, baseY + y, minZ + z);
-                if (baseBox.isInside(tp)) continue;
+                if (baseBox != null && baseBox.isInside(tp)) continue;
                 // 模板 NBT 里的传送器 targets 是空的，这里统一指向 BLOCKLEVEL_2（出口）。
                 TeleporterBlockEntity tpBe = teleporterAt(level, tp);
                 if (tpBe != null) {

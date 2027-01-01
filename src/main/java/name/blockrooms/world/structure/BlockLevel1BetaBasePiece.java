@@ -32,9 +32,13 @@ public class BlockLevel1BetaBasePiece extends StructurePiece {
     private static final ResourceKey<LootTable> BASE_LOOT =
             ResourceKey.create(Registries.LOOT_TABLE, Identifier.fromNamespaceAndPath(Blockrooms.MODID, "chests/blocklevel1"));
 
+    public static BoundingBox bounds(BlockPos center) {
+        // 原版结构可写范围从 minY+1 开始，Y=0 由生成器铺地；屋顶止于上一层地板。
+        return BoundingBox.fromCorners(center.offset(-HALF, 0, -HALF), center.offset(HALF, 6, HALF));
+    }
+
     public BlockLevel1BetaBasePiece(BlockPos center) {
-        super(ModStructures.BETA_BASE_PIECE_TYPE.get(), 0,
-                BoundingBox.fromCorners(center.offset(-HALF, 0, -HALF), center.offset(HALF, 8, HALF)));
+        super(ModStructures.BETA_BASE_PIECE_TYPE.get(), 0, bounds(center));
     }
 
     public BlockLevel1BetaBasePiece(CompoundTag tag) {
@@ -57,7 +61,7 @@ public class BlockLevel1BetaBasePiece extends StructurePiece {
                 boolean doorSouth = dz == HALF && (dx == -1 || dx == 0); // 南墙门洞
                 boolean doorEast = dx == HALF && (dz == -1 || dz == 0);  // 东墙门洞
 
-                for (int y = 0; y <= 8; y++) {
+                for (int y = 0; y <= 7; y++) {
                     BlockState state = getBlockState(y, wall, doorSouth, doorEast);
                     setBlock(level, box, cx + dx, y, cz + dz, state);
                 }
