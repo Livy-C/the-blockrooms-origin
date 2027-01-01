@@ -23,7 +23,7 @@ public class DynamicLightingHandler {
         Map<BlockPos, Integer> lights = lightLevels;
         if (lights.isEmpty()) return 0;
         int light = lights.getOrDefault(pos, 0);
-        return light > 0 && !level.getBlockState(pos).canOcclude() ? light : 0;
+        return light > 0 && !level.getBlockState(pos).isSolidRender() ? light : 0;
     }
 
     public static void setDirty(SectionPos section) {
