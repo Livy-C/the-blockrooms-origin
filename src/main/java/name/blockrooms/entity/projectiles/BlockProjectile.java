@@ -125,7 +125,6 @@ public class BlockProjectile extends ArrowLikeProjectile {
         BlockState state = getBlockState();
         discard();
         if (state.isAir()) return;
-        // fall() replaces its source block with fluid/air. Never pass the impacted wall or an occupied cell.
         if (server.isInWorldBounds(pos) && server.getWorldBorder().isWithinBounds(pos)
                 && server.hasChunkAt(pos) && server.getBlockState(pos).isAir() && state.getFluidState().isEmpty()
                 && getOwner() != null && mayInteract(server, pos)) {

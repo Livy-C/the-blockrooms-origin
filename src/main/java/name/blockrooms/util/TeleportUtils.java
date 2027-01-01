@@ -29,7 +29,6 @@ public class TeleportUtils {
         return teleportNear(entity, level, entity.position());
     }
 
-    /** 卡出落点不沿用原域层坐标；固定传送器与原有传送入口不受影响。 */
     public static boolean noclip(Entity entity, ResourceKey<Level> level) {
         var random = entity.getRandom();
         if (level.equals(ModLevels.BLOCKLEVEL_NULL)) {
@@ -44,7 +43,6 @@ public class TeleportUtils {
     private static boolean teleportNear(Entity entity, ResourceKey<Level> level, Vec3 origin) {
         Vec3 pos = STANDARD_TARGET.getOrDefault(level, UnaryOperator.identity()).apply(origin);
         if (level.equals(ModLevels.BLOCKLEVEL_4) || level.equals(Level.OVERWORLD)) {
-            // 随机地形的地表不一定在 Y64。仅默认入口找地表，不改写指定坐标的传送器。
             ServerLevel target = destination(entity, level);
             if (target == null) return false;
             BlockPos surface = findSurface(target, BlockPos.containing(pos));
@@ -85,7 +83,6 @@ public class TeleportUtils {
             int y = level.getChunkAt(column).getHeight(Heightmap.Types.MOTION_BLOCKING, column.getX(), column.getZ()) + 1;
             BlockPos pos = column.atY(y);
             if (isSafe(level, pos)) return pos;
-            // 河流中央可能整片都是水；无陆地时只在露天水面上方落下。
             if (water == null && level.getBlockState(pos.below()).is(Blocks.WATER)
                     && level.isEmptyBlock(pos) && level.isEmptyBlock(pos.above())) water = pos;
         }
@@ -94,7 +91,6 @@ public class TeleportUtils {
 
     @Nullable
     public static BlockPos findSafeSpot(Level level, BlockPos target) {
-        // 优先原位置；矿道之间的实心区可能比旧的两格搜索半径宽。
         for (BlockPos pos : BlockPos.withinManhattan(target, 16, 3, 16)) {
             if (isSafe(level, pos)) return pos.immutable();
         }

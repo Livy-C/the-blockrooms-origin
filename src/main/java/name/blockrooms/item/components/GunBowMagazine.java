@@ -7,7 +7,6 @@ import net.minecraft.world.item.ItemStackTemplate;
 import java.util.ArrayList;
 import java.util.List;
 
-/** A FIFO of immutable stacks. The on-disk component is still a list of {id, count, components}. */
 public record GunBowMagazine(List<ItemStackTemplate> items) {
     public static final GunBowMagazine EMPTY = new GunBowMagazine(List.of());
     public static final Codec<GunBowMagazine> CODEC = ItemStackTemplate.CODEC.listOf()
@@ -18,7 +17,6 @@ public record GunBowMagazine(List<ItemStackTemplate> items) {
     }
 
     private static GunBowMagazine fromSaved(List<ItemStackTemplate> saved) {
-        // Older guns may contain a valid codec count that exceeds this item's stack limit.
         List<ItemStackTemplate> stacks = new ArrayList<>(saved.size());
         for (ItemStackTemplate entry : saved) {
             splitInto(stacks, entry, stackLimit(entry.withCount(1).create()));
@@ -41,7 +39,6 @@ public record GunBowMagazine(List<ItemStackTemplate> items) {
         List<ItemStackTemplate> stacks = new ArrayList<>(items);
         int limit = stackLimit(ammo);
         int remaining = ammo.getCount();
-        // Only merge at the tail: loading A, B, A must never shoot A, A, B.
         if (limit > 1 && !stacks.isEmpty() && ItemStack.isSameItemSameComponents(ammo, stacks.getLast())) {
             ItemStackTemplate last = stacks.getLast();
             int merged = Math.min(limit - last.count(), remaining);

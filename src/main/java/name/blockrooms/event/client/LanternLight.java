@@ -27,7 +27,6 @@ final class LanternLight {
         lights.put(source, BRIGHTNESS);
         queue.add(source);
         int minimum = ambientOcclusion ? 0 : 1;
-        // Breadth-first order reaches each position at its brightest possible level first.
         while (!queue.isEmpty()) {
             BlockPos pos = queue.removeFirst();
             int next = lights.get(pos) - 1;
@@ -50,7 +49,6 @@ final class LanternLight {
     }
 
     static LongSet affectedSections(Map<BlockPos, Integer> previous, Map<BlockPos, Integer> current) {
-        // Include the old footprint when the player moves or puts the lantern away, and faces across section edges.
         LongSet sections = new LongOpenHashSet();
         LongConsumer add = sections::add;
         for (BlockPos pos : previous.keySet()) SectionPos.aroundAndAtBlockPos(pos, add);

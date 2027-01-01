@@ -32,7 +32,6 @@ public class TNTMinecartProjectile extends MinecartTNT implements TraceableEntit
 
     @Override
     protected double getMaxSpeed(ServerLevel level) {
-        // Do not clamp airborne shots to vanilla minecart rail speed.
         return isOnRails() ? super.getMaxSpeed(level) : Math.max(super.getMaxSpeed(level), getDeltaMovement().horizontalDistance());
     }
 
@@ -51,7 +50,6 @@ public class TNTMinecartProjectile extends MinecartTNT implements TraceableEntit
 
     @Override
     protected void explode(@Nullable DamageSource source, double speedSqr) {
-        // Vanilla may trigger both a fuse and a collision in the same tick.
         if (level().isClientSide() || !isAlive()) return;
         discard();
         GunbowExplosive.explode(this, source != null ? source : damageSources().explosion(this, getOwner()),

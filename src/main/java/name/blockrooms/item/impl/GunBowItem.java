@@ -38,7 +38,6 @@ public class GunBowItem extends Item {
 
     private static void consumeRandomItem(Player player, ItemStack gunbow) {
         Inventory inventory = player.getInventory();
-        // Inventory.getContainerSize() also includes equipped armor and the offhand.
         List<ItemStack> candidates = new ArrayList<>();
         for (ItemStack stack : inventory.getNonEquipmentItems()) {
             if (!stack.isEmpty() && !(stack.getItem() instanceof GunBowItem)) candidates.add(stack);
@@ -78,7 +77,6 @@ public class GunBowItem extends Item {
         Entity shot = createShot(level, player, gunbow, ammo);
         if (shot == null) return false;
         if (!level.addFreshEntity(shot)) {
-            // A cancelled spawn must also release any early owner registration (e.g. pearls).
             if (!shot.isRemoved()) shot.discard();
             return false;
         }
@@ -93,7 +91,6 @@ public class GunBowItem extends Item {
     }
 
     private static @Nullable Entity createShot(ServerLevel level, Player player, ItemStack gunbow, ItemStack ammo) {
-        // Use the current pitch/yaw, not the head rotation from the last player tick.
         Vec3 aim = player.getLookAngle();
         Vec3 origin = player.getEyePosition().add(0, -0.1, 0);
         if (ammo.getItem() instanceof EggItem || ammo.is(Items.TNT_MINECART) || ammo.is(Items.TNT)) {
@@ -115,7 +112,6 @@ public class GunBowItem extends Item {
         Projectile projectile;
         float speed;
         if (ammo.getItem() instanceof ArrowItem arrow) {
-            // Vanilla stores a copy of the firing weapon on each arrow, not its entire magazine.
             ItemStack weapon = gunbow.copy();
             weapon.remove(ModDataComponents.CHARGED_ITEMS);
             projectile = arrow.createArrow(level, ammo, player, weapon);
@@ -136,7 +132,6 @@ public class GunBowItem extends Item {
             projectile = BlockProjectile.of(level, player, block.getBlock().defaultBlockState());
             speed = 3.5F;
         } else {
-            // A bare BlockState cannot represent container contents, a custom name, etc.
             projectile = ItemProjectile.of(level, player, ammo);
             speed = 5.0F;
         }

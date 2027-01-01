@@ -34,8 +34,6 @@ public class TNTProjectile extends PrimedTnt {
 
     @Override
     public void move(MoverType type, Vec3 delta) {
-        // PrimedTnt calls move after gravity and decrements the fuse immediately afterwards.
-        // Use that single discard/explode path even if impact coincides with fuse expiry.
         boolean checkImpact = type == MoverType.SELF && !level().isClientSide() && isAlive();
         if (checkImpact && GunbowExplosive.moveToImpact(this, getOwner())) {
             setFuse(1);

@@ -27,7 +27,6 @@ public abstract class FireworkRocketEntityMixin implements EnhancedFireworkRocke
         this.lifetime = lifetime;
     }
 
-    // The private vanilla method is shared by entity hits, block hits and fuse expiry.
     @Inject(method = "explode", at = @At("HEAD"), cancellable = true)
     private void blockrooms$explode(ServerLevel level, CallbackInfo ci) {
         if ((Object) this instanceof EnhancedFireworkRocket rocket) {

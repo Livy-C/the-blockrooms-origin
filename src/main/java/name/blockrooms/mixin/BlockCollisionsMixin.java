@@ -23,7 +23,6 @@ abstract class BlockCollisionsMixin {
     @Shadow @Final private CollisionContext context;
     @Shadow @Final private BlockPos.MutableBlockPos pos;
 
-    // 只改变玩家移动及服务端移动校验。原版 isInWall、射线检测、方块支撑仍读原始形状。
     @ModifyExpressionValue(method = "computeNext", at = @At(value = "INVOKE", target =
             "Lnet/minecraft/world/phys/shapes/CollisionContext;getCollisionShape(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/CollisionGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/phys/shapes/VoxelShape;"))
     private VoxelShape blockrooms$phase(VoxelShape shape) {

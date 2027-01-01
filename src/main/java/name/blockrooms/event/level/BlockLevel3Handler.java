@@ -29,7 +29,6 @@ public class BlockLevel3Handler {
             event.setCanceled(true);
             return;
         }
-        // 错误工具挖矿不会触发掉落事件。等原版处理完破坏与掉落，只回填仍为空气的格子。
         if (event.getLevel() instanceof ServerLevel level) {
             BlockPos pos = event.getPos().immutable();
             var server = level.getServer();

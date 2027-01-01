@@ -12,7 +12,6 @@ import java.util.Set;
 
 public class ModLevels {
     private static final Set<ResourceKey<Level>> BLOCKLEVELS = new HashSet<>();
-    //public static final TagKey<Level> IN_BLOCKROOMS = TagKey.create(Registries.DIMENSION, Identifier.fromNamespaceAndPath(Blockrooms.MODID, "in_blockrooms"));
 
     public static final ResourceKey<Level> BLOCKLEVEL_0 = level("blocklevel0");
     public static final ResourceKey<Level> BLOCKLEVEL_1 = level("blocklevel1");

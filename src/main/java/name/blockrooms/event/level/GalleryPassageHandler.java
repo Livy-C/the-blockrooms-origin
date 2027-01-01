@@ -29,7 +29,6 @@ public class GalleryPassageHandler {
 
         for (Painting painting : level.getEntitiesOfClass(Painting.class, player.getBoundingBox().inflate(0.05))) {
             if (entrance) {
-                // 0 层原有的小画中仅「冥想」通向画廊，兼容已生成的画。
                 if (!painting.getVariant().is(PaintingVariants.MEDITATIVE)) continue;
                 if (!TeleportUtils.teleportPlayer(player, ModLevels.GALLERY)) return;
             } else {

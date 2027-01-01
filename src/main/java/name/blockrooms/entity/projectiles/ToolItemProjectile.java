@@ -46,14 +46,12 @@ public class ToolItemProjectile extends ItemProjectile {
     }
 
     private float getToolATK() {
-        // Preserve the multiplier, but tools without an attack bonus (e.g. hoes) still hit.
         double bonus = getItemStack().getAttributeModifiers().compute(Attributes.ATTACK_DAMAGE, 0.0, EquipmentSlot.MAINHAND);
         return (float) Math.max(1.0, bonus);
     }
 
     private void damageItem(int count) {
         if (!(level() instanceof ServerLevel server) || isRemoved() || !getItemStack().isDamageableItem()) return;
-        // Replace the synced stack rather than mutating its components in place.
         ItemStack stack = getItemStack().copy();
         stack.hurtAndBreak(count, server, getLivingOwner().orElse(null), this::onItemBreak);
         updateItemStack(stack);
@@ -64,7 +62,6 @@ public class ToolItemProjectile extends ItemProjectile {
         if (!(level() instanceof ServerLevel server) || isRemoved()) return;
         BlockPos pos = result.getBlockPos();
         BlockState state = server.getBlockState(pos);
-        // The owner may have logged out while the projectile's chunk was unloaded.
         if (!(getOwner() instanceof ServerPlayer player) || result.isWorldBorderHit() || !getItemStack().isCorrectToolForDrops(state)
                 || state.getDestroySpeed(server, pos) < 0 || !state.canEntityDestroy(server, pos, this)
                 || !server.getGameRules().get(GameRules.PROJECTILES_CAN_BREAK_BLOCKS) || !mayInteract(server, pos)
@@ -73,7 +70,6 @@ public class ToolItemProjectile extends ItemProjectile {
             return;
         }
 
-        // destroyBlock(..., true) would evaluate loot with an empty tool, ignoring enchantments.
         BlockEntity blockEntity = state.hasBlockEntity() ? server.getBlockEntity(pos) : null;
         if (!server.destroyBlock(pos, false, player)) {
             dropAndDiscard();

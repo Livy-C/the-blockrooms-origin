@@ -26,20 +26,6 @@ public class BlockroomsScreenHandler {
         } else Minecraft.getInstance().updateTitle();
     }
 
-    /* @SubscribeEvent
-    public static void onKeyPressed(ScreenEvent.KeyPressed.Post event) {
-        if (!Config.DO_DISABLE_PAUSE_MENU_BUTTON.getAsBoolean()) return;
-        if (!(event.getScreen() instanceof PauseScreen)) return;
-        if (Minecraft.getInstance().player != null && !ModLevels.isInBlockrooms(Minecraft.getInstance().player)) return;
-
-        boolean temp = event.getKeyEvent().hasAltDown() && event.getKeyEvent().hasControlDown();
-        for (var listener : event.getScreen().children()) {
-            if (listener instanceof Button button && button.getMessage().equals(CommonComponents.disconnectButtonLabel(Minecraft.getInstance().isLocalServer()))) {
-                button.active = temp;
-            }
-        }
-    } */
-
     @SubscribeEvent
     public static void onScreenInit(ScreenEvent.Init.Post event) {
         if (!Config.DO_DISABLE_PAUSE_MENU_BUTTON.getAsBoolean()) return;

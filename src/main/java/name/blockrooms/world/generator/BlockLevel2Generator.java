@@ -38,14 +38,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
-/**
- * BlockLevel 2「隧道」——从 1.21.11 移植的模板化生成器。
- *
- * <p>每个区块一个 16×16×6 模板（y=0..5），四边隧道口由共享边哈希决定开口（约 70%），
- * 相邻区块读同一条边，迷宫自动连通；特殊区块用 heat machine / coffin / supplise / sensing 模板；
- * 模板内的容器统一写入 {@code blockrooms:gameplay/blocklevel2} 战利品表，并按 1.21.11 的
- * 装饰规则（铁块长条、红陶土长条、红石火把、潜影盒）补装饰。</p>
- */
 public class BlockLevel2Generator extends SimpleGenerator {
 
     public static final int FLOOR_Y = 0;
@@ -118,7 +110,6 @@ public class BlockLevel2Generator extends SimpleGenerator {
                 && !isSpecialChunk(seed, cp.x(), cp.z()) && !isHeatMachineChunk(seed, cp.x(), cp.z());
     }
 
-    /** 门和装饰生成后，仅在普通隧道的空位嵌入一块磁石，拉杆朝向通道。 */
     private static void placeAnomalousLever(WorldGenLevel level, ChunkPos cp) {
         if (!isLeverChunk(level.getSeed(), cp)) return;
         for (int x = 3; x <= 12; x++) {

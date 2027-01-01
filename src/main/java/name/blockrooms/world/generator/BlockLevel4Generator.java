@@ -64,7 +64,6 @@ public class BlockLevel4Generator extends NoiseBasedChunkGenerator {
         villageHouses(structureManager, chunk.getPos()).forEach(box -> markWall(chunk, box));
     }
 
-    // 只认房屋模板，不把道路、水井、农田或整个村庄包围盒当作出口。
     private static Stream<BoundingBox> villageHouses(StructureManager manager, ChunkPos cp) {
         var registry = manager.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         return manager.startsForStructure(cp, s -> registry.get(registry.getId(s))
@@ -97,7 +96,6 @@ public class BlockLevel4Generator extends NoiseBasedChunkGenerator {
             for (var dir : Direction.Plane.HORIZONTAL) {
                 var front = pos.relative(dir);
                 if (!canStand(chunk, front)) continue;
-                // 村屋常有高出地表一格的地基。优先让玩家能从区域外平走进墙。
                 if (canStand(chunk, front.relative(dir))) {
                     NoclipPoint.generate(chunk, pos);
                     return;

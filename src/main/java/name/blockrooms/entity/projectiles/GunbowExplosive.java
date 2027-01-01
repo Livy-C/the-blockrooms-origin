@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
 final class GunbowExplosive {
     private GunbowExplosive() {}
 
-    // Trace from the current position to position + velocity, stopping at the first block or entity.
     static boolean moveToImpact(Entity shot, @Nullable LivingEntity owner) {
         HitResult hit = ProjectileUtil.getHitResultOnMoveVector(shot, target ->
                 target.canBeHitByProjectile() && !target.isSpectator()

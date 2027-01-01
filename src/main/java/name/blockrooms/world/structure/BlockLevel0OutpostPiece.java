@@ -57,7 +57,6 @@ public class BlockLevel0OutpostPiece extends StructurePiece {
                     setBlock(level, box, cx + dx, floorY + y, cz + dz, state);
                 }
 
-                // 清除原走廊灯层残留的红石块，只给屋顶中心的灯供电。
                 boolean lamp = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
                 setBlock(level, box, cx + dx, floorY + 6, cz + dz,
                         (lamp ? Blocks.REDSTONE_BLOCK : Blocks.BEDROCK).defaultBlockState());
@@ -65,7 +64,6 @@ public class BlockLevel0OutpostPiece extends StructurePiece {
                     setBlock(level, box, cx + dx, floorY + 5, cz + dz,
                             Blocks.REDSTONE_LAMP.defaultBlockState().setValue(RedstoneLampBlock.LIT, true));
                 }
-                // 南门外一格可能被随机砂岩墙堵住；这行也包含在结构包围盒内。
                 if (door) {
                     for (int y = 1; y <= 3; y++) {
                         BlockPos outside = new BlockPos(cx + dx, floorY + y, cz + dz + 1);
@@ -77,11 +75,9 @@ public class BlockLevel0OutpostPiece extends StructurePiece {
             }
         }
 
-        // 内部摆设：北墙两角的箱子、工作台与四面墙内侧的火把
         this.createChest(level, box, random, cx - OUTPOST_HALF + 1, floorY + 1, cz - OUTPOST_HALF + 1, OUTPOST_LOOT);
         this.createChest(level, box, random, cx + OUTPOST_HALF - 1, floorY + 1, cz - OUTPOST_HALF + 1, OUTPOST_LOOT);
         setBlock(level, box, cx + 3, floorY + 1, cz + 3, Blocks.CRAFTING_TABLE.defaultBlockState());
-        // 火把放在墙面内侧的空气格里（原实现放在墙方块里，会被判定为无支撑而掉落）
         setBlock(level, box, cx, floorY + 3, cz - OUTPOST_HALF + 1, wallTorch(Direction.SOUTH));
         setBlock(level, box, cx + 2, floorY + 3, cz + OUTPOST_HALF - 1, wallTorch(Direction.NORTH));
         setBlock(level, box, cx - OUTPOST_HALF + 1, floorY + 3, cz, wallTorch(Direction.EAST));
@@ -91,20 +87,16 @@ public class BlockLevel0OutpostPiece extends StructurePiece {
     private static @NonNull BlockState getBlockState(int y, boolean wall, boolean door) {
         BlockState state;
         if (y < 1) {
-            // 地板
             state = Blocks.STONE_BRICKS.defaultBlockState();
         } else if (wall) {
             if (door && y <= 3) {
-                // 南墙门洞
                 state = Blocks.CAVE_AIR.defaultBlockState();
             } else {
                 state = Blocks.STONE_BRICKS.defaultBlockState();
             }
         } else if (y <= 4) {
-            // 内部空间
             state = Blocks.CAVE_AIR.defaultBlockState();
         } else {
-            // 屋顶
             state = Blocks.STONE_BRICKS.defaultBlockState();
         }
         return state;

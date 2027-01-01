@@ -25,8 +25,6 @@ import static net.minecraft.world.level.block.state.properties.BlockStatePropert
 
 @EventBusSubscriber
 public class BlockLevel1LightHandler {
-    // Checks cost server time. Actual changes also trigger synchronous client relighting and
-    // section rebuilds, even for floors nobody can see. Bound those separately from cheap checks.
     private static final int CHECKS_PER_TICK = 1536;
     private static final int CHANGES_PER_TICK = 96;
     private static final int SECTIONS_PER_TICK = 6;
@@ -38,15 +36,11 @@ public class BlockLevel1LightHandler {
     private static final Map<ChunkPos, BitSet> WAITING_FOR_NEIGHBORS = new HashMap<>();
     private static volatile boolean wasDay = true;
 
-    // Worldgen workers can seed the initial light pass without reading the live level or redstone.
-    // Chunk load still reconciles powered lamps and any clock change during generation.
     public static BlockState initialLightState(BlockState state) {
         return !wasDay && isDetector(state) ? state.setValue(LIT, false) : state;
     }
 
-    // Y-major local coordinates make a band of floors a contiguous range, even at negative X/Z.
     private static final class ChunkLights {
-        // Keep the permanent index sparse; only the work queue needs fast range queries and deduplication.
         final IntArrayList detectors = new IntArrayList();
         final BitSet pending;
         boolean refreshAll;
@@ -56,7 +50,6 @@ public class BlockLevel1LightHandler {
             chunk.findBlocks(BlockLevel1LightHandler::isDetector, (pos, state) -> {
                 int i = index(pos, chunk.getMinY());
                 detectors.add(i);
-                // A clock change queues everything next tick. Otherwise only fix mismatches and check night power.
                 if (state.getValue(LIT) != wasDay || (!wasDay && state.is(ModBlocks.DETECTOR_REDSTONE_LAMP_BLOCK))) {
                     pending.set(i);
                 }
@@ -74,7 +67,6 @@ public class BlockLevel1LightHandler {
         if (!(chunk.getLevel() instanceof ServerLevel level) || level.dimension() != ModLevels.BLOCKLEVEL_1) {
             return;
         }
-        // Load fires before FULL. Read the chunk itself, but defer world access until after the level tick.
         ChunkPos pos = chunk.getPos();
         ChunkLights lights = new ChunkLights(chunk);
         DETECTORS.put(pos, lights);
@@ -103,7 +95,6 @@ public class BlockLevel1LightHandler {
         }
     }
 
-    // Called from onPlace so commands and pistons are covered as well as players.
     public static void onDetectorPlaced(Level level, BlockPos pos, Block block, BlockState oldState) {
         if (level.isClientSide()) return;
         if (level.dimension() != ModLevels.BLOCKLEVEL_1) {
@@ -112,7 +103,7 @@ public class BlockLevel1LightHandler {
         }
         ChunkPos chunk = ChunkPos.containing(pos);
         ChunkLights lights = DETECTORS.get(chunk);
-        if (lights == null) return; // The chunk's initial scan will pick it up.
+        if (lights == null) return;
         int index = ChunkLights.index(pos, level.getMinY());
         if (!lights.detectors.contains(index)) lights.detectors.add(index);
         lights.pending.set(index);
@@ -136,7 +127,6 @@ public class BlockLevel1LightHandler {
         if (wasDay != day) {
             wasDay = day;
             WAITING_FOR_NEIGHBORS.clear();
-            // Mark only. Copy each chunk's index when it is actually visited, not all at once at dusk.
             DETECTORS.forEach((pos, lights) -> {
                 if (lights.detectors.isEmpty()) return;
                 lights.refreshAll = true;
@@ -147,7 +137,6 @@ public class BlockLevel1LightHandler {
         batch.run();
     }
 
-    // One batch per active tick. Queued positions never carry a stale day/night value.
     private static final class Batch {
         private final ServerLevel level;
         private final boolean day;
@@ -162,7 +151,6 @@ public class BlockLevel1LightHandler {
         }
 
         void run() {
-            // Rotate the first player each tick so a moving player cannot monopolize the budget.
             var players = level.players();
             int first = players.isEmpty() ? 0 : Math.floorMod(level.getGameTime(), players.size());
             for (int radius = 0; radius <= VIEW_RADIUS_CHUNKS; radius++) {
@@ -172,7 +160,6 @@ public class BlockLevel1LightHandler {
                     if (remaining == 0) return;
                 }
             }
-            // Resume partial chunks first. A chunk not yet FULL gets at most one background attempt.
             int count = PENDING.size();
             for (int i = 0; i < count && remaining > 0; i++) {
                 ChunkPos pos = PENDING.removeFirst();
@@ -214,8 +201,6 @@ public class BlockLevel1LightHandler {
             if (chunk == null) return;
             int changedSection = -1;
             for (int i = first; i >= 0 && i < to; i = lights.pending.nextSetBit(i + 1)) {
-                // The bitset is Y-major: finish the current section before yielding. Leave
-                // the first bit of the next section queued for the next tick.
                 int section = i >>> 12;
                 if (section != changedSection && sectionsLeft == 0) {
                     remaining = 0;
@@ -233,7 +218,6 @@ public class BlockLevel1LightHandler {
                     remaining = 0;
                     return;
                 }
-                // Sample the clock in small batches, always allowing forward progress on busy ticks.
                 if (remaining % 64 == 0 && System.nanoTime() - start >= BUDGET_NS) {
                     remaining = 0;
                     return;
@@ -251,7 +235,6 @@ public class BlockLevel1LightHandler {
             }
             boolean lit = day;
             if (!day && state.is(ModBlocks.DETECTOR_REDSTONE_LAMP_BLOCK)) {
-                // Redstone can read through a conductor. Never generate a neighboring chunk for a lamp.
                 if (!canReadSignal(level, pos)) {
                     WAITING_FOR_NEIGHBORS.computeIfAbsent(chunkPos, key -> new BitSet()).set(i);
                     return false;
@@ -259,7 +242,6 @@ public class BlockLevel1LightHandler {
                 lit = level.hasNeighborSignal(pos);
             }
             if (state.getValue(LIT) == lit) return false;
-            // Only LIT changes. Notify clients and the light engine without re-queuing onPlace.
             return level.setBlock(pos, state.setValue(LIT, lit),
                     Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SKIP_ON_PLACE);
         }

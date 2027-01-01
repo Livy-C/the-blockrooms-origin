@@ -16,9 +16,6 @@ import org.lwjgl.glfw.GLFW;
 public class ModKeyHandler {
     @SubscribeEvent
     public static void onKeyPressed(InputEvent.Key event) {
-        /* if (ModKeyBindings.noclippingKey.consumeClick()) {
-            ClientPacketDistributor.sendToServer(new NoclipPayload());
-        } */
         Minecraft mc = Minecraft.getInstance();
         var player = mc.player;
         if (player == null || !player.getBlockStateOn().is(ModBlocks.QUARTZ_ELEVATOR)) {

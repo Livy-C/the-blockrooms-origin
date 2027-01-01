@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
-/** 3×3×3 区域，base 是底面中心。只记录空间范围，不替换原有方块或方块实体。 */
 public record NoclipPoint(BlockPos base, long expiresAt) {
     public static final DeferredRegister<AttachmentType<?>> TYPES =
             DeferredRegister.create(NeoForgeRegistries.Keys.ATTACHMENT_TYPES, Blockrooms.MODID);
@@ -47,10 +46,9 @@ public record NoclipPoint(BlockPos base, long expiresAt) {
                 && Math.abs(pos.getX() - base.getX()) <= 1 && Math.abs(pos.getZ() - base.getZ()) <= 1;
     }
 
-    // 同一区域的两端按游戏刻重算，不为每格发包，也不在碰撞查询中消耗随机数。
     public boolean flickers(BlockPos pos, long time) {
         long phase = mix(base.asLong() + time / 16);
-        if ((phase & 7) == 0) return false; // 整个区域偶尔恢复正常
+        if ((phase & 7) == 0) return false;
         return (mix(phase ^ pos.asLong()) & 7) < 5;
     }
 
@@ -74,7 +72,6 @@ public record NoclipPoint(BlockPos base, long expiresAt) {
         return null;
     }
 
-    /** 生成阶段只可在当前区块内写入，不向相邻区块索取地形。 */
     public static void generate(ChunkAccess chunk, BlockPos base) {
         int x = base.getX() & 15, z = base.getZ() & 15;
         if (x == 0 || x == 15 || z == 0 || z == 15 || !chunk.getPos().contains(base)) return;
@@ -91,7 +88,6 @@ public record NoclipPoint(BlockPos base, long expiresAt) {
         return true;
     }
 
-    /** 跨区块时先验证所有区块都在内存中，再一次写完所有副本。 */
     public boolean change(ServerLevel level, boolean remove) {
         BlockPos min = base.offset(-1, 0, -1), max = base.offset(1, 2, 1);
         if (level.isOutsideBuildHeight(min) || level.isOutsideBuildHeight(max)) return false;

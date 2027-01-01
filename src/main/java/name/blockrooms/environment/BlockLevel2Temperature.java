@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-
 public final class BlockLevel2Temperature {
     public static final float BASE_TEMPERATURE = 37.0F;
     public static final float DAMAGE_THRESHOLD = 40.0F;
@@ -31,7 +30,6 @@ public final class BlockLevel2Temperature {
     public static final int MAX_INTERVAL = 60;
     public static final int MIN_INTERVAL = 10;
 
-    // Only generator positions are stable. Never cache distances, nearby blocks or level references.
     private static final int SEARCH_RADIUS = (int) Math.ceil(MACHINE_RADIUS / 16.0);
     private static final LoadingCache<MachineSearch, List<BlockPos>> MACHINES = CacheBuilder.newBuilder()
             .maximumSize(512)

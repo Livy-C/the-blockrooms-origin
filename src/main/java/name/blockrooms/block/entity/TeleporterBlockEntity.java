@@ -17,25 +17,6 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Block entity of the {@link name.blockrooms.block.TeleporterBlock}. Stores the
- * teleport destination data in the same shape as
- * {@link TeleportUtils#STANDARD_TARGET} (target dimension -> destination).
- *
- * <p>NBT layout (compatible with structure NBT, so map builders can embed it):</p>
- * <pre>
- * {
- *   "targets": [
- *     { "dimension": "blockrooms:blocklevel4", "pos": { "x": 0.0, "y": 64.0, "z": 0.0 } },
- *     { "dimension": "minecraft:overworld" }
- *   ]
- * }
- * </pre>
- *
- * <p>Entries are tried in order; the first valid one wins. When {@code pos} is
- * absent the global {@link TeleportUtils#STANDARD_TARGET} transform for that
- * dimension is used (falling back to the entity's own position).</p>
- */
 public class TeleporterBlockEntity extends BlockEntity {
     public static final String TARGETS_TAG = "targets";
     private static final String DIMENSION_TAG = "dimension";
@@ -47,7 +28,6 @@ public class TeleporterBlockEntity extends BlockEntity {
         super(ModBlockEntities.TELEPORTER.get(), pos, state);
     }
 
-    /** Immutable teleport target, mirroring one entry of {@link TeleportUtils#STANDARD_TARGET}. */
     public record Target(ResourceKey<Level> dimension, @Nullable Vec3 position) {
     }
 
@@ -55,12 +35,10 @@ public class TeleporterBlockEntity extends BlockEntity {
         return targets;
     }
 
-    /** Convenience: single target without an explicit destination (uses STANDARD_TARGET transform). */
     public void setTarget(ResourceKey<Level> dimension) {
         setTargets(List.of(new Target(dimension, null)));
     }
 
-    /** Convenience: single target with an absolute destination. */
     public void setTarget(ResourceKey<Level> dimension, @Nullable Vec3 position) {
         setTargets(List.of(new Target(dimension, position)));
     }

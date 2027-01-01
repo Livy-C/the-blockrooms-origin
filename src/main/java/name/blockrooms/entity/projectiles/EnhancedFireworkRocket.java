@@ -20,7 +20,6 @@ public class EnhancedFireworkRocket extends FireworkRocketEntity {
     private static final double RADIUS = 8.0;
     private static final float BURN_SECONDS = 15.0F;
 
-    // Vanilla's launch constructors hardcode the vanilla type. The mixin supplies just the private launch data.
     public interface LaunchData {
         void blockrooms$initRocket(ItemStack item, boolean shotAtAngle, int lifetime);
     }
@@ -41,7 +40,6 @@ public class EnhancedFireworkRocket extends FireworkRocketEntity {
     }
 
     public void explodeGunbowRocket(ServerLevel level) {
-        // An impact and fuse expiry can call the vanilla explosion entry point in the same tick.
         if (isRemoved()) return;
 
         Entity owner = getOwner();
@@ -66,7 +64,6 @@ public class EnhancedFireworkRocket extends FireworkRocketEntity {
     }
 
     private boolean hasClearPath(ServerLevel level, LivingEntity target) {
-        // Match vanilla fireworks: an unobstructed ray to either the feet or the torso suffices.
         for (int step = 0; step < 2; step++) {
             Vec3 to = new Vec3(target.getX(), target.getY(0.5 * step), target.getZ());
             ClipContext ray = new ClipContext(position(), to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this);

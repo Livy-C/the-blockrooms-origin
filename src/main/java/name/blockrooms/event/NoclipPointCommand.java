@@ -13,7 +13,6 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
-/** 管理员测试入口。位置为区域底面中心；仅标记已有地形，不放置或删除方块。 */
 @EventBusSubscriber
 public final class NoclipPointCommand {
     @SubscribeEvent

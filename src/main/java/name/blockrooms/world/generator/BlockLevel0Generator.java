@@ -48,7 +48,6 @@ public class BlockLevel0Generator extends SimpleGenerator {
     private static final double PAINTING_CHANCE = 0.02;
 
     private static final long OUTPOST_SEED_XOR = 0xB3E62F0A5D1C4E39L;
-    // 与灯光变体分开取样，否则所有 EXIT 都会落在熄灯区块。
     private static final long EXIT_SEED_XOR = 0xA1B3698F2CB45D07L;
 
     public BlockLevel0Generator(BiomeSource biomeSource) {
@@ -96,7 +95,6 @@ public class BlockLevel0Generator extends SimpleGenerator {
 
     @Override
     public void applyCarvers(WorldGenRegion worldGenRegion, long seed, RandomState randomState, BiomeManager biomeManager, StructureManager structureManager, ChunkAccess chunk) {
-        // 每个候选区块至多一扇门。门、告示牌和门前通道都留在本区块内。
         var cp = chunk.getPos();
         Random random = new Random(worldGenRegion.getSeed() ^ EXIT_SEED_XOR
                 ^ (cp.x() * 0x9e3779b97f4a7c15L) ^ (cp.z() * 0xdefacedddeedbeefL));
@@ -140,7 +138,6 @@ public class BlockLevel0Generator extends SimpleGenerator {
         BlockPos signPos = pos.relative(direction, 2).above(2);
         BlockState sign = Blocks.OAK_WALL_SIGN.defaultBlockState().setValue(WallSignBlock.FACING, direction);
         chunk.setBlockState(signPos, sign, Block.UPDATE_NONE);
-        // setText 会向已加载世界发邻居更新；这里只写 ProtoChunk，待加载时实例化。
         var tag = new SignBlockEntity(signPos, sign).saveWithFullMetadata(worldGenRegion.registryAccess());
         tag.store("front_text", SignText.DIRECT_CODEC, new SignText().setMessage(0, Component.literal("EXIT")));
         chunk.setBlockEntityNbt(tag);

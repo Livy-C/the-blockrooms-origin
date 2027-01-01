@@ -80,7 +80,6 @@ public class ItemProjectile extends ArrowLikeProjectile {
 
     @Override
     public void tick() {
-        // Older saves did not persist the payload. Never invent a replacement item.
         if (level() instanceof ServerLevel && getItemStack().isEmpty()) {
             discard();
             return;

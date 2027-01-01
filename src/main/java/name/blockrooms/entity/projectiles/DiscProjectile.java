@@ -22,7 +22,6 @@ import net.neoforged.neoforge.common.Tags;
 public class DiscProjectile extends ItemProjectile {
     private static final double RETURN_DISTANCE_SQR = 16.0 * 16.0;
     private static final double RETURN_SPEED = 4.0;
-    // Only the server steers the disc. Keep full precision even far from world spawn.
     private Vec3 shotPosition = Vec3.ZERO;
     private boolean returning;
     private boolean soundPlayed;
@@ -102,7 +101,6 @@ public class DiscProjectile extends ItemProjectile {
             needsSync = true;
         }
         if (returning) {
-            // Clamp the last step: a fixed speed can jump over the origin and oscillate forever.
             Vec3 remaining = shotPosition.subtract(position());
             setDeltaMovement(remaining.lengthSqr() <= RETURN_SPEED * RETURN_SPEED
                     ? remaining : remaining.normalize().scale(RETURN_SPEED));
@@ -118,7 +116,6 @@ public class DiscProjectile extends ItemProjectile {
                 discard();
             }
         } else if (!soundPlayed && !isSilent()) {
-            // Vanilla binds this sound to the entity and stops only this instance on removal.
             server.playSeededSound(null, this, playable.song().value().soundEvent(), getSoundSource(), 1.0F, 1.0F, random.nextLong());
             soundPlayed = true;
         }

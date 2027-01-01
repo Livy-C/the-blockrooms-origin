@@ -41,13 +41,6 @@ import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
-/**
- * BlockLevel 3「矿井」——从 1.21.11 移植的分层隧道生成器。
- *
- * <p>每 5 格高度生成一层独立的矿井网络。相邻区块共享边哈希，保证隧道
- * 在区块边界处保持连通；模板、红石线、矿车、竖井和特殊房间均按源版本
- * 的确定性规则放置。</p>
- */
 public class BlockLevel3Generator extends SimpleGenerator {
 
     public static final int LAYER_HEIGHT = 5;
@@ -97,7 +90,6 @@ public class BlockLevel3Generator extends SimpleGenerator {
     @Override
     public CompletableFuture<ChunkAccess> fillFromNoise(Blender blender, RandomState randomState,
                                                          StructureManager structureManager, ChunkAccess chunk) {
-        // 已有地形的区块不能直接替换区段（例如升级存档或重跑生成阶段）。
         if (chunk.isUpgrading() || chunk.getPersistedStatus().isOrAfter(ChunkStatus.NOISE)) {
             ChunkPos cp = chunk.getPos();
             for (BlockPos pos : BlockPos.betweenClosed(cp.getMinBlockX(), getMinY(), cp.getMinBlockZ(),
@@ -106,8 +98,6 @@ public class BlockLevel3Generator extends SimpleGenerator {
             }
             return CompletableFuture.completedFuture(chunk);
         }
-        // BL3 的 0..255 恰好是完整的区段。NOISE 阶段保留已生成的群系，
-        // 每段独立使用单值调色板，直到挖出第一格矿道时才展开。
         LevelChunkSection[] sections = chunk.getSections();
         Strategy<BlockState> strategy = Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY);
         int first = Math.max(0, chunk.getSectionIndex(getMinY()));
@@ -124,8 +114,6 @@ public class BlockLevel3Generator extends SimpleGenerator {
     public void applyBiomeDecoration(WorldGenLevel level, ChunkAccess chunk, StructureManager structureManager) {
         ChunkPos cp = chunk.getPos();
         long seed = level.getSeed();
-        // A layer occupies baseY..baseY+4.  The old source expression included
-        // baseY=255 and then wrote blocks above the 0..255 build height.
         int maxLayer = (this.getGenDepth() - LAYER_HEIGHT) / LAYER_HEIGHT;
         for (int layer = 0; layer <= maxLayer; layer++) {
             int baseY = layer * LAYER_HEIGHT;
@@ -145,7 +133,6 @@ public class BlockLevel3Generator extends SimpleGenerator {
 
         if (xTunnel) {
             for (int x = 0; x < 16; x++) {
-                // 交叉处由 Z 轴一次挖好，避免重复开挖并保留原有红石和火把布局。
                 if (zTunnel && x >= TUNNEL_MIN && x <= TUNNEL_MAX) continue;
                 boolean closed = (x == 0 && !west) || (x == 15 && !east);
                 for (int z = TUNNEL_MIN; z <= TUNNEL_MAX; z++) {
@@ -207,7 +194,6 @@ public class BlockLevel3Generator extends SimpleGenerator {
             }
         }
 
-        // 只替换开放通道末端的石墙，避开模板、矿石和竖井，并确保出口前能站人。
         if ((east || south) && hash(seed, cp, layer, 0, 0xA2) % 24 == 0) {
             BlockPos exit = cp.getBlockAt(east ? 13 : TUNNEL_MIN - 1, baseY + 2, east ? TUNNEL_MIN - 1 : 13);
             BlockPos front = exit.relative(east ? Direction.SOUTH : Direction.EAST);
@@ -221,7 +207,6 @@ public class BlockLevel3Generator extends SimpleGenerator {
 
     private static void carveColumn(WorldGenLevel level, ChunkAccess chunk, int x, int baseY, int z, boolean closed) {
         BlockState target = (closed ? Blocks.STONE : Blocks.CAVE_AIR).defaultBlockState();
-        // 上方仍有实心顶板时，挖石头不会改变任何高度图。只在光照初始化前走这条路径。
         boolean underRoof = !closed && !chunk.isUpgrading()
                 && chunk.getPersistedStatus().isBefore(ChunkStatus.INITIALIZE_LIGHT)
                 && chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z) > baseY + 3;
@@ -233,7 +218,6 @@ public class BlockLevel3Generator extends SimpleGenerator {
             if (underRoof && old.is(Blocks.STONE)) {
                 section.setBlockState(x, y & 15, z, target);
             } else {
-                // 跨层模板仍需清理方块实体和 POI。
                 setGeneratedBlock(level, chunk.getPos(), x, y, z, target);
             }
         }
@@ -254,12 +238,6 @@ public class BlockLevel3Generator extends SimpleGenerator {
         }
     }
 
-    /**
-     * Decoration can overlap the six-block music template and the taller trap
-     * template across adjacent five-block layers.  Go through WorldGenRegion
-     * instead of ChunkAccess so replacing a template block also removes its
-     * pending block-entity NBT.
-     */
     private static void setGeneratedBlock(WorldGenLevel level, ChunkPos chunkPos, int localX, int y, int localZ,
                                           BlockState state) {
         level.setBlock(new BlockPos(chunkPos.getMinBlockX() + localX, y,
@@ -317,16 +295,11 @@ public class BlockLevel3Generator extends SimpleGenerator {
         for (var info : template.filterBlocks(origin, settings, reward)) {
             if (chunk.getPos().contains(info.pos()) && level.getBlockEntity(info.pos()) instanceof RandomizableContainer container
                     && container.getLootTable() == null && container.isEmpty()) {
-                // 保留原版放置模板时写入的 LootTableSeed。
                 container.setLootTable(BuiltInLootTables.ABANDONED_MINESHAFT);
             }
         }
     }
 
-    /**
-     * 普通矿道没有旋转、处理器或 NBT。先完整检查模板，再开始写入，
-     * 让特殊房间以及数据包替换的复杂模板始终可以回退到原版放置流程。
-     */
     private static boolean placeDryTunnel(WorldGenRegion level, ChunkAccess chunk, StructureTemplate template, BlockPos origin) {
         Vec3i size = template.getSize();
         int dx = size.getX(), dy = size.getY(), dz = size.getZ();
@@ -351,7 +324,6 @@ public class BlockLevel3Generator extends SimpleGenerator {
             shape.fill(p.getX(), p.getY(), p.getZ());
         }
 
-        // 仍由 WorldGenRegion 清理被覆盖的方块实体，并保留模板边界的双向形状更新。
         var pos = new BlockPos.MutableBlockPos();
         for (var info : blocks) {
             pos.setWithOffset(origin, info.pos());
@@ -359,7 +331,6 @@ public class BlockLevel3Generator extends SimpleGenerator {
         }
         StructureTemplate.updateShapeAtEdge(level, Block.UPDATE_NONE, shape, origin);
         for (var info : blocks) {
-            // 石头和空气的 updateShape 恒为自身；栅栏、铁轨、红石等仍按原顺序计算。
             if (info.state().is(Blocks.STONE) || info.state().is(Blocks.AIR)) continue;
             pos.setWithOffset(origin, info.pos());
             BlockState state = chunk.getBlockState(pos);

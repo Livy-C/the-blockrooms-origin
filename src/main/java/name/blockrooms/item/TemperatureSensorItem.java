@@ -13,7 +13,6 @@ public class TemperatureSensorItem extends Item {
         super(properties);
     }
 
-    // Share the BL2 player tick's sample, even when both hands hold a sensor.
     public static boolean shouldSync(ServerPlayer player) {
         return player.tickCount % PUSH_INTERVAL == 0 && player.isHolding(ModItems.TEMPERATURE_SENSOR.get());
     }

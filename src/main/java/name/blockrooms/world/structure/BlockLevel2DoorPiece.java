@@ -25,13 +25,6 @@ import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import org.jspecify.annotations.Nullable;
 
-/**
- * BlockLevel 2 的门结构：3×3×2 的门洞墙（宽 3、高 3、深 2），
- * 生成在 y=1..3（anchor y=1——writable area 从 minY+1 开始，y=0 的方块会被丢弃）。
- *
- * <p>墙面上开一个 1×2 的门洞：云杉门结构放一扇云杉木门（spruce door），
- * 石英门结构不放门板。门洞后方上下两格均为传送方块：云杉门通往空值之室，石英门通往 BlockLevel 1。</p>
- */
 public class BlockLevel2DoorPiece extends StructurePiece {
     private static final String ANCHOR_X_TAG = "AX";
     private static final String ANCHOR_Y_TAG = "AY";
@@ -40,7 +33,6 @@ public class BlockLevel2DoorPiece extends StructurePiece {
     private static final String QUARTZ_TAG = "QUARTZ";
     private static final String TARGET_TAG = "TARGET";
 
-    /** 门洞墙尺寸 */
     private static final int WALL_WIDTH = 3;
     private static final int WALL_HEIGHT = 3;
     private static final int DEPTH = 2;
@@ -59,7 +51,6 @@ public class BlockLevel2DoorPiece extends StructurePiece {
         this.targetDimension = targetDimension;
     }
 
-    /** 反序列化 */
     public BlockLevel2DoorPiece(CompoundTag tag) {
         super(ModStructures.BL2_DOOR_PIECE_TYPE.get(), tag);
         this.anchor = new BlockPos(tag.getIntOr(ANCHOR_X_TAG, 0), tag.getIntOr(ANCHOR_Y_TAG, 0), tag.getIntOr(ANCHOR_Z_TAG, 0));
@@ -84,7 +75,6 @@ public class BlockLevel2DoorPiece extends StructurePiece {
     @Override
     public void postProcess(WorldGenLevel level, StructureManager structureManager, ChunkGenerator generator,
                             RandomSource random, BoundingBox box, ChunkPos chunkPos, BlockPos pos) {
-        // 门板朝向必须与墙的深度一致，否则开门反而会挡住通道。
         Direction depth = facing;
         BlockPos spot = findWallSpot(level, chunkPos, depth);
         for (int i = 1; spot == null && i < 4; i++) {
@@ -112,7 +102,6 @@ public class BlockLevel2DoorPiece extends StructurePiece {
                         }
                     }
                     if (!box.isInside(p) || !level.setBlock(p, state, Block.UPDATE_CLIENTS)) continue;
-                    // 逐格取生成区块自己的方块实体；不能通过 ServerLevel 强制加载尚未生成完的区块。
                     if (state.hasBlockEntity() && level.getBlockEntity(p) instanceof TeleporterBlockEntity teleporter) {
                         teleporter.setTarget(targetDimension);
                     }
@@ -121,7 +110,6 @@ public class BlockLevel2DoorPiece extends StructurePiece {
         }
     }
 
-    /** 门洞中心四周各留一格，确保门框和传送方块都在当前区块。 */
     private @Nullable BlockPos findWallSpot(WorldGenLevel level, ChunkPos chunkPos, Direction depth) {
         if (fitsInWall(level, anchor, depth)) {
             return anchor;
@@ -142,7 +130,6 @@ public class BlockLevel2DoorPiece extends StructurePiece {
         if (!level.getBlockState(front).isAir() || !level.getBlockState(front.above()).isAir()) {
             return false;
         }
-        // 只替换完整的石砖墙，避免覆盖已有门、容器或模板机关。
         for (BlockPos wall : BlockPos.betweenClosed(p.relative(depth.getCounterClockWise()),
                 p.relative(depth.getClockWise()).relative(depth).above(WALL_HEIGHT - 1))) {
             if (!level.getBlockState(wall).is(Blocks.STONE_BRICKS)) {

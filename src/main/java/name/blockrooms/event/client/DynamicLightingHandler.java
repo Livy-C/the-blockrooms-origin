@@ -17,7 +17,6 @@ import java.util.Map;
 
 @EventBusSubscriber(value = Dist.CLIENT)
 public class DynamicLightingHandler {
-    // Render workers read this snapshot; the client tick never mutates a published map.
     private static volatile Map<BlockPos, Integer> lightLevels = Map.of();
 
     public static int getLightWithOcclusion(BlockAndLightGetter level, BlockPos pos) {

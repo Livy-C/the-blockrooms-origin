@@ -59,8 +59,6 @@ public class ArrowLikeProjectile extends Projectile {
     private void stepMoveAndHit(Vec3 start, Vec3 end) {
         BlockHitResult wall = level().clipIncludingBorder(new ClipContext(start, end,
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
-        // Discs can pierce several entities. Visit each intersection at most once this tick,
-        // never re-query the same segment after a hit that didn't discard the projectile.
         var hits = new ArrayList<>(ProjectileUtil.getManyEntityHitResult(level(), this, start, wall.getLocation(),
                 getBoundingBox().expandTowards(getDeltaMovement()).inflate(1.0), this::canHitEntity, false));
         hits.sort(Comparator.comparingDouble(hit -> start.distanceToSqr(hit.getLocation())));
