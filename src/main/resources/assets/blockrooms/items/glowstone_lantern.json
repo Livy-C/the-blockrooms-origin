@@ -23,7 +23,7 @@
                             "property": "minecraft:broken",
                             "on_true": { "type": "minecraft:empty" },
                             "on_false": {
-                                "type": "minecraft:model",
+                                "type": "blockrooms:lantern_core",
                                 "model": "blockrooms:item/glowstone_lantern_3d_core"
                             }
                         }

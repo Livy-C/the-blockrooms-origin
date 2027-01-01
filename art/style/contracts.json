@@ -32,7 +32,7 @@
         "src/main/resources/assets/blockrooms/models/item/glowstone_lantern_3d_core.json"
       ],
       "max_cubes": 12,
-      "scope": "荧石提灯游戏版，保持已批准预览的原版方身、顶盖、45° 斜提手、12 个立方体及 UV 不变。铁框和提手 11 块，灯芯 1 块，仅灯芯使用原版 light_emission，不加光晕。仅调整显示姿态和 src/main/resources/assets/blockrooms/items/glowstone_lantern.json 的模型选择，第一、第三人称与掉落物用 3D，耐久耗尽隐藏灯芯，物品栏沿用二维图标。",
+      "scope": "荧石提灯游戏版，保持已批准预览的原版方身、顶盖、45° 斜提手、12 个立方体及 UV 不变。铁框和提手 11 块，灯芯 1 块，仅灯芯使用原版 light_emission，不加光晕。仅调整显示姿态和 src/main/resources/assets/blockrooms/items/glowstone_lantern.json 的模型选择，第一、第三人称与掉落物用 3D，耐久耗尽隐藏灯芯，物品栏沿用二维图标。本次修正仅限第一人称左右手朝向与原版玩家手臂握持对齐，以及让已有亮度 15 的灯芯六面不受方向阴影影响。保留 0.54 第一人称缩放、第三人称和掉落姿态、原贴图全部像素及铁框明暗。",
       "approved": true
     },
     "src/main/resources/assets/blockrooms/textures/item/glowstone_lantern_3d.png": {
