@@ -2,6 +2,7 @@ package name.blockrooms.event;
 
 import name.blockrooms.block.ModBlocks;
 import name.blockrooms.environment.NoclipPoint;
+import name.blockrooms.network.NoclipCameraPayload;
 import name.blockrooms.util.ModLevels;
 import name.blockrooms.util.TeleportUtils;
 import name.blockrooms.world.generator.BlockLevel4Generator;
@@ -22,6 +23,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -51,7 +53,6 @@ public class NoclipHandler {
         if (player.tickCount % 4 == 0) tryNoclip(player);
     }
 
-    // 只在已加载、可从侧面进入的墙上生成，不挖空方块，也不在玩家脚下开洞。
     private static void spawnTransient(ServerPlayer player) {
         var level = player.level();
         var random = player.getRandom();
@@ -69,7 +70,6 @@ public class NoclipHandler {
         }
     }
 
-    /** 返回本次是否满足卡出条件并已判定；按键与自动判定共享同一冷却。 */
     public static boolean tryNoclip(ServerPlayer player) {
         if (player.isSpectator() || !player.isAlive() || player.isSleeping()) return false;
         var level = player.level();
@@ -91,14 +91,12 @@ public class NoclipHandler {
         var from = level.dimension();
         NoclipPoint inside = null;
         boolean overlaps = false;
-        // 略微收缩，排除贴墙或正常站在地面上的接触。用原方块形状而非已经消失的碰撞箱。
         var box = player.getBoundingBox().deflate(1.0E-5);
         for (var pos : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ),
                 BlockPos.containing(box.maxX, box.maxY, box.maxZ))) {
             var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
             if (chunk == null) continue;
             var state = chunk.getBlockState(pos);
-            // 兼容旧存档中 EXIT 门后的无碰撞方块。
             if (from.equals(ModLevels.BLOCKLEVEL_0) && state.is(ModBlocks.NOCLIP_POINT)) return new Exit(ModLevels.BLOCKLEVEL_1, 0.95);
             if (state.isAir() || !state.isCollisionShapeFullBlock(level, pos)) continue;
             overlaps = true;
@@ -109,14 +107,12 @@ public class NoclipHandler {
             if (inside == null) inside = NoclipPoint.at(chunk, pos, now);
         }
         if (!overlaps) return null;
-        // 卡出点只让进入方块更容易。沙砾、活塞等造成的真实重叠也能触发普通卡出。
         if (inside == null) return new Exit(randomTarget(from, player.getRandom()), 0.2);
         if (!inside.stable()) return new Exit(randomTarget(from, player.getRandom()), 0.95);
         if (from.equals(ModLevels.BLOCKLEVEL_0) || from.equals(ModLevels.BLOCKLEVEL_4)) {
             return new Exit(ModLevels.BLOCKLEVEL_1, 0.95);
         }
         if (from.equals(ModLevels.BLOCKLEVEL_3)) return new Exit(ModLevels.BLOCKLEVEL_4, 0.95);
-        // 其他稳定点固定目的域层，但不固定落点。
         return new Exit(randomTarget(from, RandomSource.create(level.getSeed() ^ inside.base().asLong())), 0.95);
     }
 
@@ -128,12 +124,15 @@ public class NoclipHandler {
     }
 
     private static boolean travel(ServerPlayer player, ResourceKey<Level> target) {
-        boolean leaving = ModLevels.isInBlockrooms(player);
+        var source = player.level().dimension();
         if (!TeleportUtils.noclip(player, target)) return false;
-        if (leaving && !player.isCreative()) {
+        if (ModLevels.isInBlockrooms(source) && !player.isCreative()) {
             var food = player.getFoodData();
             food.setFoodLevel(target.equals(Level.OVERWORLD) ? 20 : Math.max(0, food.getFoodLevel() - 2));
             food.setSaturation(Math.min(food.getSaturationLevel(), food.getFoodLevel()));
+        }
+        if (player.connection.hasChannel(NoclipCameraPayload.TYPE)) {
+            PacketDistributor.sendToPlayer(player, new NoclipCameraPayload(source.identifier(), target.identifier()));
         }
         return true;
     }

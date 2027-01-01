@@ -14,5 +14,6 @@ public class ModNetwork {
         registrar.playToServer(NoclipPayload.TYPE, NoclipPayload.STREAM_CODEC, NoclipPayload::handleServer);
         registrar.playToServer(ElevatorTeleportPayload.TYPE, ElevatorTeleportPayload.STREAM_CODEC, ElevatorTeleportPayload::handleServer);
         registrar.playToClient(TemperaturePayload.TYPE, TemperaturePayload.STREAM_CODEC, TemperaturePayload::handle);
+        registrar.optional().playToClient(NoclipCameraPayload.TYPE, NoclipCameraPayload.STREAM_CODEC);
     }
 }

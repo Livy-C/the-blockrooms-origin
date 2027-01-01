@@ -19,6 +19,7 @@
         "requireAnnotations": true
     },
     "client": [
+        "NoclipCameraMixin",
         "DebugScreenOverlayMixin",
         "EntityRendererMixin",
         "LightCoordsUtilMixin"
