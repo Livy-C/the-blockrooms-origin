@@ -1,19 +1,23 @@
 package name.blockrooms.util;
 
+import name.blockrooms.block.ModBlocks;
 import name.blockrooms.world.generator.TheGalleryGenerator;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
@@ -21,7 +25,15 @@ public class TeleportUtils {
     public static final Map<ResourceKey<Level>, UnaryOperator<Vec3>> STANDARD_TARGET = new HashMap<>();
 
     public static boolean teleportPlayer(Entity entity, ResourceKey<Level> level) {
-        return teleportPlayer(entity, level, entity.position());
+        Vec3 pos = STANDARD_TARGET.getOrDefault(level, UnaryOperator.identity()).apply(entity.position());
+        if (level.equals(ModLevels.BLOCKLEVEL_4)) {
+            // 随机地形的地表不一定在 Y64。仅默认入口找地表，不改写指定坐标的传送器。
+            ServerLevel target = destination(entity, level);
+            if (target == null) return false;
+            BlockPos surface = findSurface(target, BlockPos.containing(pos));
+            return surface != null && teleportTo(entity, target, Vec3.atBottomCenterOf(surface));
+        }
+        return teleportPlayer(entity, level, pos);
     }
 
     public static boolean teleportPlayer(Entity entity, ResourceKey<Level> level, Vec3 pos) {
@@ -29,47 +41,64 @@ public class TeleportUtils {
     }
 
     public static boolean teleportPlayer(Entity entity, ResourceKey<Level> level, Vec3 pos, boolean doFindSafeSpot) {
-        if (entity instanceof ServerPlayer &&
-                (ModLevels.isInBlockrooms(entity.level().dimension()) ^ ModLevels.isInBlockrooms(level))) {
-            Minecraft.getInstance().reloadResourcePacks();
-        }
-
-        if (STANDARD_TARGET.containsKey(level)) {
-            pos = STANDARD_TARGET.get(level).apply(pos);
-        }
-        return teleportTo(entity, level, pos, doFindSafeSpot);
-    }
-
-    private static boolean teleportTo(Entity entity, ResourceKey<Level> level, Vec3 pos, boolean doFindSafeSpot) {
-        ServerLevel target = Objects.requireNonNull(entity.level().getServer().getLevel(level));
+        ServerLevel target = destination(entity, level);
+        if (target == null) return false;
         if (doFindSafeSpot) {
-            BlockPos safe = TeleportUtils.findSafeSpot(target, BlockPos.containing(pos));
-            if (safe != null) return teleportTo(entity, target, Vec3.atBottomCenterOf(safe));
+            BlockPos safe = findSafeSpot(target, BlockPos.containing(pos));
+            if (safe == null) return false;
+            pos = Vec3.atBottomCenterOf(safe);
         }
         return teleportTo(entity, target, pos);
     }
 
+    private static @Nullable ServerLevel destination(Entity entity, ResourceKey<Level> level) {
+        return entity.level() instanceof ServerLevel source ? source.getServer().getLevel(level) : null;
+    }
+
     private static boolean teleportTo(Entity entity, ServerLevel level, Vec3 vec) {
-        return entity.teleportTo(level, vec.x, vec.y, vec.z, Set.of(), entity.getYRot(), entity.getXRot(), true);
+        if (!entity.teleportTo(level, vec.x, vec.y, vec.z, Set.of(), entity.getYRot(), entity.getXRot(), true)) return false;
+        entity.resetFallDistance();
+        return true;
+    }
+
+    private static @Nullable BlockPos findSurface(ServerLevel level, BlockPos origin) {
+        BlockPos water = null;
+        for (BlockPos column : BlockPos.withinManhattan(origin, 16, 0, 16)) {
+            if (!level.getWorldBorder().isWithinBounds(column)) continue;
+            int y = level.getChunkAt(column).getHeight(Heightmap.Types.MOTION_BLOCKING, column.getX(), column.getZ()) + 1;
+            BlockPos pos = column.atY(y);
+            if (isSafe(level, pos)) return pos;
+            // 河流中央可能整片都是水；无陆地时只在露天水面上方落下。
+            if (water == null && level.getBlockState(pos.below()).is(Blocks.WATER)
+                    && level.isEmptyBlock(pos) && level.isEmptyBlock(pos.above())) water = pos;
+        }
+        return water;
     }
 
     @Nullable
     public static BlockPos findSafeSpot(Level level, BlockPos target) {
-        for (int dy = -2; dy <= 3; dy++) {
-            for (int dx = -2; dx <= 2; dx++) {
-                for (int dz = -2; dz <= 2; dz++) {
-                    BlockPos pos = target.offset(dx, dy, dz);
-                    if (isSafe(level, pos)) return pos;
-                }
-            }
+        // 优先原位置；矿道之间的实心区可能比旧的两格搜索半径宽。
+        for (BlockPos pos : BlockPos.withinManhattan(target, 16, 3, 16)) {
+            if (isSafe(level, pos)) return pos.immutable();
         }
         return null;
     }
 
     public static boolean isSafe(Level level, BlockPos pos) {
-        return !level.getBlockState(pos).isSolid()
-                && !level.getBlockState(pos.above()).isSolid()
-                && level.getBlockState(pos.below()).isSolid();
+        if (level.isOutsideBuildHeight(pos.below()) || level.isOutsideBuildHeight(pos.above())
+                || !level.getWorldBorder().isWithinBounds(pos)) return false;
+        BlockPos below = pos.below();
+        BlockState floor = level.getBlockState(below);
+        return (floor.isFaceSturdy(level, below, Direction.UP) || floor.is(BlockTags.WOOL_CARPETS))
+                && !EntityTypes.PLAYER.isBlockDangerous(floor) && !floor.is(ModBlocks.HEATED_IRON_BLOCK)
+                && isClear(level, pos) && isClear(level, pos.above());
+    }
+
+    private static boolean isClear(Level level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        return state.isAir() || (state.getFluidState().isEmpty() && state.getCollisionShape(level, pos).isEmpty()
+                && !state.is(ModBlocks.NOCLIP_POINT) && !state.is(ModBlocks.TELEPORTER_BLOCK)
+                && !EntityTypes.PLAYER.isBlockDangerous(state));
     }
 
     static {

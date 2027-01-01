@@ -30,7 +30,7 @@ public class BlockLevel0OutpostPiece extends StructurePiece {
 
     public BlockLevel0OutpostPiece(BlockPos center) {
         super(ModStructures.BMEG_OUTPOST_PIECE_TYPE.get(), 0,
-                BoundingBox.fromCorners(center.offset(-OUTPOST_HALF, 0, -OUTPOST_HALF), center.offset(OUTPOST_HALF, 6, OUTPOST_HALF)));
+                BoundingBox.fromCorners(center.offset(-OUTPOST_HALF, 0, -OUTPOST_HALF), center.offset(OUTPOST_HALF, 6, OUTPOST_HALF + 1)));
     }
 
     public BlockLevel0OutpostPiece(CompoundTag tag) {
@@ -44,6 +44,7 @@ public class BlockLevel0OutpostPiece extends StructurePiece {
     public void postProcess(WorldGenLevel level, StructureManager structureManager, ChunkGenerator generator,
                             RandomSource random, BoundingBox box, ChunkPos chunkPos, BlockPos pos) {
         int cx = this.boundingBox.minX() + OUTPOST_HALF;
+        int floorY = this.boundingBox.minY();
         int cz = this.boundingBox.minZ() + OUTPOST_HALF;
 
         for (int dx = -OUTPOST_HALF; dx <= OUTPOST_HALF; dx++) {
@@ -53,27 +54,38 @@ public class BlockLevel0OutpostPiece extends StructurePiece {
 
                 for (int y = 0; y <= 5; y++) {
                     BlockState state = getBlockState(y, wall, door);
-                    setBlock(level, box, cx + dx, y, cz + dz, state);
+                    setBlock(level, box, cx + dx, floorY + y, cz + dz, state);
                 }
 
-                // 屋顶中心的红石灯（嵌在石砖天花板里，与外部红石块相连）
-                if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
-                    setBlock(level, box, cx + dx, 5, cz + dz,
+                // 清除原走廊灯层残留的红石块，只给屋顶中心的灯供电。
+                boolean lamp = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
+                setBlock(level, box, cx + dx, floorY + 6, cz + dz,
+                        (lamp ? Blocks.REDSTONE_BLOCK : Blocks.BEDROCK).defaultBlockState());
+                if (lamp) {
+                    setBlock(level, box, cx + dx, floorY + 5, cz + dz,
                             Blocks.REDSTONE_LAMP.defaultBlockState().setValue(RedstoneLampBlock.LIT, true));
-                    setBlock(level, box, cx + dx, 6, cz + dz, Blocks.REDSTONE_BLOCK.defaultBlockState());
+                }
+                // 南门外一格可能被随机砂岩墙堵住；这行也包含在结构包围盒内。
+                if (door) {
+                    for (int y = 1; y <= 3; y++) {
+                        BlockPos outside = new BlockPos(cx + dx, floorY + y, cz + dz + 1);
+                        if (box.isInside(outside) && level.getBlockState(outside).is(Blocks.CHISELED_SANDSTONE)) {
+                            level.setBlock(outside, Blocks.CAVE_AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                        }
+                    }
                 }
             }
         }
 
         // 内部摆设：北墙两角的箱子、工作台与四面墙内侧的火把
-        this.createChest(level, box, random, cx - OUTPOST_HALF + 1, 1, cz - OUTPOST_HALF + 1, OUTPOST_LOOT);
-        this.createChest(level, box, random, cx + OUTPOST_HALF - 1, 1, cz - OUTPOST_HALF + 1, OUTPOST_LOOT);
-        setBlock(level, box, cx + 3, 1, cz + 3, Blocks.CRAFTING_TABLE.defaultBlockState());
+        this.createChest(level, box, random, cx - OUTPOST_HALF + 1, floorY + 1, cz - OUTPOST_HALF + 1, OUTPOST_LOOT);
+        this.createChest(level, box, random, cx + OUTPOST_HALF - 1, floorY + 1, cz - OUTPOST_HALF + 1, OUTPOST_LOOT);
+        setBlock(level, box, cx + 3, floorY + 1, cz + 3, Blocks.CRAFTING_TABLE.defaultBlockState());
         // 火把放在墙面内侧的空气格里（原实现放在墙方块里，会被判定为无支撑而掉落）
-        setBlock(level, box, cx, 3, cz - OUTPOST_HALF + 1, wallTorch(Direction.SOUTH));
-        setBlock(level, box, cx + 2, 3, cz + OUTPOST_HALF - 1, wallTorch(Direction.NORTH));
-        setBlock(level, box, cx - OUTPOST_HALF + 1, 3, cz, wallTorch(Direction.EAST));
-        setBlock(level, box, cx + OUTPOST_HALF - 1, 3, cz, wallTorch(Direction.WEST));
+        setBlock(level, box, cx, floorY + 3, cz - OUTPOST_HALF + 1, wallTorch(Direction.SOUTH));
+        setBlock(level, box, cx + 2, floorY + 3, cz + OUTPOST_HALF - 1, wallTorch(Direction.NORTH));
+        setBlock(level, box, cx - OUTPOST_HALF + 1, floorY + 3, cz, wallTorch(Direction.EAST));
+        setBlock(level, box, cx + OUTPOST_HALF - 1, floorY + 3, cz, wallTorch(Direction.WEST));
     }
 
     private static @NonNull BlockState getBlockState(int y, boolean wall, boolean door) {

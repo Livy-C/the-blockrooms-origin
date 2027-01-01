@@ -17,6 +17,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -74,13 +75,13 @@ public class TheGalleryGenerator extends SimpleGenerator {
     public static final int LINK_INTERVAL = 24;
     public static final int PASSAGE_X_OFFSET = 6;
 
-    /** 画锚点 y：4×3 矮画覆盖 y=2..4，4×4 大画覆盖 y=2..5（顶部贴天花板下缘）。 */
+    /** 原版画锚点 y：4×3 矮画覆盖 y=1..3，4×4 大画覆盖 y=1..4。 */
     private static final int PAINT_ANCHOR_Y = 2;
 
     private static final int LAMP_INTERVAL = 8;
     private static final int LAMP_REL_Z = 2;
 
-    /** 装饰画概率；装饰画锚点 x（chunk 内相对）候选，天然避开传送画列 [6,10)。 */
+    /** 装饰画锚点候选为区块内相对坐标；传送画需按世界坐标避让。 */
     private static final double DECOR_CHANCE = 0.5;
     private static final double EXIT_FRAME_CHANCE = 0.04;
     private static final int[] DECOR_X = {2, 3, 4, 5, 10, 11, 12};
@@ -130,7 +131,7 @@ public class TheGalleryGenerator extends SimpleGenerator {
                         // 墙与间隔区：实心木板
                         state = Blocks.OAK_PLANKS.defaultBlockState();
                     }
-                    chunk.setBlockState(new BlockPos(x, y, lz), state, Block.UPDATE_NONE);
+                    chunk.setBlockState(new BlockPos(worldX, y, wz), state, Block.UPDATE_NONE);
                 }
             }
         }
@@ -143,14 +144,19 @@ public class TheGalleryGenerator extends SimpleGenerator {
 
     @Override
     public void spawnOriginalMobs(WorldGenRegion worldGenRegion) {
-        ChunkPos chunkPos = worldGenRegion.getCenter();
+    }
+
+    @Override
+    public void applyBiomeDecoration(WorldGenLevel worldGenRegion, ChunkAccess chunk, StructureManager structureManager) {
+        super.applyBiomeDecoration(worldGenRegion, chunk, structureManager);
+        // 展示框和下方的火把一起生成，避免在光照计算后的 SPAWN 阶段写方块。
+        ChunkPos chunkPos = chunk.getPos();
 
         long seed = worldGenRegion.getSeed();
         Random random = new Random(seed ^ (chunkPos.x() * 0x9e3779b97f4a7c15L) ^ (chunkPos.z() * 0xdefacedddeedbeefL));
 
         List<Holder<PaintingVariant>> largeVariants = variants(worldGenRegion, 4, 4);
         List<Holder<PaintingVariant>> passageVariants = variants(worldGenRegion, 4, 3);
-        if (passageVariants.isEmpty()) return;
 
         int minBlockX = chunkPos.getMinBlockX();
         int minBlockZ = chunkPos.getMinBlockZ();
@@ -167,11 +173,9 @@ public class TheGalleryGenerator extends SimpleGenerator {
                 continue;
             }
 
-            int k = Math.floorDiv(wz, CORRIDOR_SPACING);
-            int wallWorldZ = k * CORRIDOR_SPACING + relZ;
             // 画挂在墙的内侧面：锚点 z 向廊道内部偏移 1 格，facing 朝廊道内
-            int anchorZ = westWall ? wallWorldZ + 1 : wallWorldZ - 1;
             Direction facing = westWall ? Direction.SOUTH : Direction.NORTH;
+            int anchorZ = wz + facing.getStepZ();
 
             // 传送画列：锚点 x%LINK_INTERVAL==PASSAGE_X_OFFSET（每 24 格一幅，4x3 矮画可穿过）
             for (int lx = 0; lx < 16; lx++) {
@@ -184,30 +188,41 @@ public class TheGalleryGenerator extends SimpleGenerator {
 
             // 装饰画：每面墙每 chunk 至多一幅（4x4 大画，或 4% 概率物品展示框+火把）
             if (random.nextDouble() < DECOR_CHANCE) {
-                int decorLx = DECOR_X[random.nextInt(DECOR_X.length)];
-                int decorWx = minBlockX + decorLx;
-                if (Math.floorMod(decorWx, LINK_INTERVAL) != PASSAGE_X_OFFSET) {
+                int start = random.nextInt(DECOR_X.length);
+                boolean exit = random.nextDouble() < EXIT_FRAME_CHANCE;
+                for (int i = 0; i < DECOR_X.length; i++) {
+                    int decorWx = minBlockX + DECOR_X[(start + i) % DECOR_X.length];
+                    // 同墙两幅 4 格宽的画，锚点至少相隔 4 格；展示框也不能与传送画相交。
+                    int gap = Math.floorMod(decorWx - PASSAGE_X_OFFSET, LINK_INTERVAL);
+                    if (gap < 4 || LINK_INTERVAL - gap < 4) continue;
                     BlockPos anchor = new BlockPos(decorWx, PAINT_ANCHOR_Y, anchorZ);
-                    if (random.nextDouble() < EXIT_FRAME_CHANCE) {
-                        ItemFrame frame = new ItemFrame(worldGenRegion.getLevel(), anchor, facing);
-                        worldGenRegion.addFreshEntity(frame);
-                        worldGenRegion.getLevel().getServer().execute(() -> {
-                            if (frame.isAlive()) {
-                                frame.setItem(new ItemStack(Items.PAINTING));
-                            }
-                        });
-                        worldGenRegion.getChunk(anchor.below()).setBlockState(anchor.below(),
-                                Blocks.WALL_TORCH.defaultBlockState().setValue(WallTorchBlock.FACING, facing),
-                                Block.UPDATE_NONE);
+                    if (exit) {
+                        placeExitFrame(worldGenRegion, anchor, facing);
                     } else {
                         placePainting(worldGenRegion, largeVariants, anchor, facing);
                     }
+                    break;
                 }
             }
         }
     }
 
-    private static List<Holder<PaintingVariant>> variants(WorldGenRegion region, int width, int height) {
+    private static void placeExitFrame(WorldGenLevel region, BlockPos anchor, Direction facing) {
+        BlockPos torchPos = anchor.below();
+        BlockState torch = Blocks.WALL_TORCH.defaultBlockState().setValue(WallTorchBlock.FACING, facing);
+        if (!region.isEmptyBlock(anchor) || !region.isEmptyBlock(torchPos)
+                || !region.getBlockState(anchor.relative(facing.getOpposite())).is(Blocks.OAK_PLANKS)
+                || !torch.canSurvive(region, torchPos)) return;
+
+        // ProtoChunk.addEntity 会立即序列化，必须先装画，且不要在生成线程播放音效或更新邻居。
+        ItemFrame frame = new ItemFrame(region.getLevel(), anchor, facing);
+        frame.setSilent(true);
+        frame.setItem(new ItemStack(Items.PAINTING), false);
+        frame.setSilent(false);
+        if (region.addFreshEntity(frame)) region.setBlock(torchPos, torch, Block.UPDATE_NONE);
+    }
+
+    private static List<Holder<PaintingVariant>> variants(WorldGenLevel region, int width, int height) {
         return StreamSupport.stream(region.registryAccess()
                         .lookupOrThrow(Registries.PAINTING_VARIANT)
                         .getTagOrEmpty(PaintingVariantTags.PLACEABLE)
@@ -216,7 +231,7 @@ public class TheGalleryGenerator extends SimpleGenerator {
                 .toList();
     }
 
-    private static void placePainting(WorldGenRegion region,
+    private static void placePainting(WorldGenLevel region,
                                       List<Holder<PaintingVariant>> variants, BlockPos anchor, Direction facing) {
         Optional<Holder<PaintingVariant>> variant = Util.getRandomSafe(variants, region.getRandom());
         if (variant.isEmpty()) return;

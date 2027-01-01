@@ -9,8 +9,7 @@
         "ResultSlotInvoker",
         "ResultSlotMixin",
         "StructureManagerMixin",
-        "StructureTemplateMixin",
-        "DebugScreenOverlayMixin"
+        "StructureTemplateMixin"
     ],
     "injectors": {
         "defaultRequire": 1
@@ -19,6 +18,7 @@
         "requireAnnotations": true
     },
     "client": [
+        "DebugScreenOverlayMixin",
         "EntityRendererMixin",
         "LightCoordsUtilMixin"
     ]

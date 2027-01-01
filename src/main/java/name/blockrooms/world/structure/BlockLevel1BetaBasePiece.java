@@ -30,7 +30,7 @@ public class BlockLevel1BetaBasePiece extends StructurePiece {
     public static final int HALF = 6;
 
     private static final ResourceKey<LootTable> BASE_LOOT =
-            ResourceKey.create(Registries.LOOT_TABLE, Identifier.fromNamespaceAndPath(Blockrooms.MODID, "gameplay/blocklevel1"));
+            ResourceKey.create(Registries.LOOT_TABLE, Identifier.fromNamespaceAndPath(Blockrooms.MODID, "chests/blocklevel1"));
 
     public BlockLevel1BetaBasePiece(BlockPos center) {
         super(ModStructures.BETA_BASE_PIECE_TYPE.get(), 0,

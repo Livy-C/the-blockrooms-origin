@@ -20,7 +20,7 @@ public class VoidHandler {
                         TeleportUtils.teleportPlayer(sp, ModLevels.BLOCKLEVEL_NULL);
                     }
                     else {
-                        if (sp.getItemBySlot(EquipmentSlot.BODY).is(Items.ELYTRA)) {
+                        if (sp.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)) {
                             TeleportUtils.teleportPlayer(sp, ModLevels.BLOCKLEVEL_1);
                         } else {
                             TeleportUtils.teleportPlayer(sp, ModLevels.BLOCKLEVEL_0);

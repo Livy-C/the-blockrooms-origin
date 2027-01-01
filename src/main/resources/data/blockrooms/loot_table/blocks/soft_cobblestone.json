@@ -11,7 +11,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "blockrooms:processed_soft_cobblestone"
+          "name": "blockrooms:soft_cobblestone"
         }
       ],
       "rolls": 1.0

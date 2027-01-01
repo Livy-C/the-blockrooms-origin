@@ -7,15 +7,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.tags.PaintingVariantTags;
-import net.minecraft.util.RandomSource;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.decoration.painting.Painting;
 import net.minecraft.world.entity.decoration.painting.PaintingVariant;
-import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.BiomeManager;
@@ -50,6 +47,8 @@ public class BlockLevel0Generator extends SimpleGenerator {
     private static final double PAINTING_CHANCE = 0.02;
 
     private static final long OUTPOST_SEED_XOR = 0xB3E62F0A5D1C4E39L;
+    // 与灯光变体分开取样，否则所有 EXIT 都会落在熄灯区块。
+    private static final long EXIT_SEED_XOR = 0xA1B3698F2CB45D07L;
 
     public BlockLevel0Generator(BiomeSource biomeSource) {
         super(biomeSource);
@@ -67,7 +66,7 @@ public class BlockLevel0Generator extends SimpleGenerator {
                 int worldX = chunk.getPos().getMinBlockX() + x;
                 int worldZ = chunk.getPos().getMinBlockZ() + z;
 
-                for (int y = this.getMinY(); y <= this.getMinY() + this.getGenDepth(); y++) {
+                for (int y = this.getMinY(); y < this.getMinY() + this.getGenDepth(); y++) {
                     if (y >= 64 && y <= 64 + 4) chunk.setBlockState(new BlockPos(x, y, z), Blocks.CAVE_AIR.defaultBlockState(), Block.UPDATE_NONE);
                     else chunk.setBlockState(new BlockPos(x, y, z), Blocks.BEDROCK.defaultBlockState(), Block.UPDATE_NONE);
                 }
@@ -96,27 +95,29 @@ public class BlockLevel0Generator extends SimpleGenerator {
 
     @Override
     public void applyCarvers(WorldGenRegion worldGenRegion, long seed, RandomState randomState, BiomeManager biomeManager, StructureManager structureManager, ChunkAccess chunk) {
-        for (int x = 1; x < 15; x++) {
-            for (int z = 1; z < 15; z++) {
-                int worldX = chunk.getPos().getMinBlockX() + x;
-                int worldZ = chunk.getPos().getMinBlockZ() + z;
-
-                RandomSource randomSource = RandomSource.create(worldGenRegion.getSeed() ^ (worldX * 0x9e3779b97f4a7c15L) ^ (worldZ * 0xdefacedddeedbeefL));
-                Direction direction = Direction.Plane.HORIZONTAL.getRandomDirection(randomSource);
-                if (randomSource.nextDouble() <= 0.8) {
-                    placeOakExit(chunk, new BlockPos(x, 64 + 1, z), direction, worldGenRegion);
-                }
-            }
+        // 每个候选区块至多一扇门。门、告示牌和门前通道都留在本区块内。
+        var cp = chunk.getPos();
+        Random random = new Random(worldGenRegion.getSeed() ^ EXIT_SEED_XOR
+                ^ (cp.x() * 0x9e3779b97f4a7c15L) ^ (cp.z() * 0xdefacedddeedbeefL));
+        if (random.nextInt(16) != 0) return;
+        BlockPos outpost = outpostCenter(worldGenRegion.getSeed());
+        for (int attempt = 0; attempt < 8; attempt++) {
+            BlockPos pos = cp.getBlockAt(3 + random.nextInt(10), 65, 3 + random.nextInt(10));
+            if (Math.abs(pos.getX() - outpost.getX()) <= 9 && Math.abs(pos.getZ() - outpost.getZ()) <= 9) continue;
+            Direction direction = Direction.from2DDataValue(random.nextInt(4));
+            if (!clearApproach(chunk, pos.relative(direction, 2)) || !clearApproach(chunk, pos.relative(direction, 3))) continue;
+            placeOakExit(chunk, pos, direction, worldGenRegion);
+            return;
         }
     }
 
-    private static void placeOakExit(ChunkAccess chunk, BlockPos pos, Direction direction, WorldGenRegion worldGenRegion) {
-        for (int r = 64; r <= 64 + 4; r++) {
-            if (!chunk.getBlockState(pos.relative(direction, r)).isAir()) {
-                return;
-            }
-        }
+    private static boolean clearApproach(ChunkAccess chunk, BlockPos pos) {
+        BlockState feet = chunk.getBlockState(pos);
+        return (feet.isAir() || feet.is(Blocks.CARPET.brown())) && chunk.getBlockState(pos.above()).isAir()
+                && chunk.getBlockState(pos.above(2)).isAir();
+    }
 
+    private static void placeOakExit(ChunkAccess chunk, BlockPos pos, Direction direction, WorldGenRegion worldGenRegion) {
         for (int xo = -1; xo <= 1; xo++) {
             for (int zo = -1; zo <= 1; zo++) {
                 for (int yo = 0; yo < 4; yo++) {
@@ -134,27 +135,13 @@ public class BlockLevel0Generator extends SimpleGenerator {
                 Blocks.OAK_DOOR.defaultBlockState().setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER)
                         .setValue(DoorBlock.FACING, direction.getOpposite()), Block.UPDATE_NONE);
 
-        chunk.setBlockState(pos.relative(direction, 2).above(2),
-                Blocks.OAK_WALL_SIGN.defaultBlockState().setValue(WallSignBlock.FACING, direction),
-                Block.UPDATE_NONE);
-
-        /*((SignBlockEntity) Objects.requireNonNull(worldGenRegion.getBlockEntity(pos.relative(direction, 2).above(2)))).setText(
-                new SignText(new Component[]{Component.literal("EXIT"), CommonComponents.EMPTY, CommonComponents.EMPTY, CommonComponents.EMPTY},
-                        new Component[]{CommonComponents.EMPTY, CommonComponents.EMPTY, CommonComponents.EMPTY, CommonComponents.EMPTY},
-                        DyeColor.BLACK, false), true
-        );*/
-        SignBlockEntity signBlockEntity = new SignBlockEntity(pos.relative(direction, 2).above(2), Blocks.OAK_WALL_SIGN.defaultBlockState().setValue(WallSignBlock.FACING, direction));
-        signBlockEntity.setLevel(worldGenRegion.getLevel());
-        signBlockEntity.setText(
-                new SignText(new Component[]{Component.literal("EXIT"), CommonComponents.EMPTY, CommonComponents.EMPTY, CommonComponents.EMPTY},
-                        new Component[]{CommonComponents.EMPTY, CommonComponents.EMPTY, CommonComponents.EMPTY, CommonComponents.EMPTY},
-                        DyeColor.BLACK, false), true
-        );
-        chunk.setBlockEntity(signBlockEntity);
-
-        // DEBUG for finding exits
-        chunk.setBlockState(pos.above(8), Blocks.CAVE_AIR.defaultBlockState(), Block.UPDATE_ALL);
-        chunk.setBlockState(pos.above(9), Blocks.GLOWSTONE.defaultBlockState(), Block.UPDATE_ALL);
+        BlockPos signPos = pos.relative(direction, 2).above(2);
+        BlockState sign = Blocks.OAK_WALL_SIGN.defaultBlockState().setValue(WallSignBlock.FACING, direction);
+        chunk.setBlockState(signPos, sign, Block.UPDATE_NONE);
+        // setText 会向已加载世界发邻居更新；这里只写 ProtoChunk，待加载时实例化。
+        var tag = new SignBlockEntity(signPos, sign).saveWithFullMetadata(worldGenRegion.registryAccess());
+        tag.store("front_text", SignText.DIRECT_CODEC, new SignText().setMessage(0, Component.literal("EXIT")));
+        chunk.setBlockEntityNbt(tag);
     }
 
     @Override
@@ -171,7 +158,7 @@ public class BlockLevel0Generator extends SimpleGenerator {
         Random random = new Random(seed ^ OUTPOST_SEED_XOR);
         int x = random.nextInt(STRUCTURE_RANGE * 2) - STRUCTURE_RANGE;
         int z = random.nextInt(STRUCTURE_RANGE * 2) - STRUCTURE_RANGE;
-        return new BlockPos(x, 64 + 2, z);
+        return new BlockPos(x, 64, z);
     }
 
     private static void applyVariantRegions(long seed, ChunkAccess chunk) {

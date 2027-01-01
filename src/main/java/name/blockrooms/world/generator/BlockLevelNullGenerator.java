@@ -20,6 +20,7 @@ import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.JigsawBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -28,6 +29,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.structure.templatesystem.BlockIgnoreProcessor;
+import net.minecraft.world.level.levelgen.structure.templatesystem.JigsawReplacementProcessor;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
@@ -41,14 +43,15 @@ public class BlockLevelNullGenerator extends SimpleGenerator {
     public static final int PLATFORM_Y = 0;
     /** 中心木桶位置（平台正中心上方） */
     public static final BlockPos BARREL_POS = new BlockPos(0, 1, 0);
+    public static final int MILK_STOCK = 9;
 
     /** 虚无之船锚点（平台南方虚空上方，悬浮） */
     public static final BlockPos VOID_BOAT_ORIGIN = new BlockPos(0, 24, 96);
     /** 虚无之船模板 */
     private static final Identifier VOID_BOAT_TEMPLATE = Identifier.fromNamespaceAndPath(Blockrooms.MODID, "void_boat");
-    /** 船上黑石潜伏者数量与位置（相对锚点的近似位置，模板 13×23×28） */
+    /** 船舱、主甲板和后甲板上方各留两格净空，供潜伏者开壳。 */
     private static final BlockPos[] SHULKER_SPOTS = {
-            new BlockPos(6, 6, 8), new BlockPos(2, 6, 18), new BlockPos(10, 6, 18)
+            new BlockPos(6, 2, 9), new BlockPos(3, 7, 13), new BlockPos(9, 9, 22)
     };
 
     public static final MapCodec<BlockLevelNullGenerator> CODEC = RecordCodecBuilder.mapCodec(instance ->
@@ -91,13 +94,13 @@ public class BlockLevelNullGenerator extends SimpleGenerator {
         ChunkPos cp = level.getCenter();
         if (cp.x() == 0 && cp.z() == 0) {
             ChunkAccess chunk = level.getChunk(0, 0);
-            BlockPos local = new BlockPos(BARREL_POS.getX(), BARREL_POS.getY(), BARREL_POS.getZ());
-            chunk.setBlockState(local, Blocks.BARREL.defaultBlockState(), Block.UPDATE_CLIENTS);
-            if (chunk.getBlockEntity(local) instanceof BarrelBlockEntity barrel) {
-                for (int i = 0; i < barrel.getContainerSize(); i++) {
-                    barrel.setItem(i, new ItemStack(ModItems.ALMOND_MILK_BUCKET.get()));
-                }
+            var state = Blocks.BARREL.defaultBlockState();
+            chunk.setBlockState(BARREL_POS, state, Block.UPDATE_CLIENTS);
+            BarrelBlockEntity barrel = new BarrelBlockEntity(BARREL_POS, state);
+            for (int i = 0; i < MILK_STOCK; i++) {
+                barrel.setItem(i, new ItemStack(ModItems.ALMOND_MILK_BUCKET.get()));
             }
+            chunk.setBlockEntity(barrel);
         }
     }
 
@@ -105,12 +108,12 @@ public class BlockLevelNullGenerator extends SimpleGenerator {
     public void applyBiomeDecoration(WorldGenLevel level, ChunkAccess chunk, StructureManager structureManager) {
         ChunkPos cp = chunk.getPos();
         if (cp.x() == VOID_BOAT_ORIGIN.getX() >> 4 && cp.z() == VOID_BOAT_ORIGIN.getZ() >> 4) {
-            placeVoidBoat(level, chunk, cp);
+            placeVoidBoat(level);
         }
         super.applyBiomeDecoration(level, chunk, structureManager);
     }
 
-    private void placeVoidBoat(WorldGenLevel level, ChunkAccess chunk, ChunkPos cp) {
+    private void placeVoidBoat(WorldGenLevel level) {
         StructureTemplateManager manager = level.getLevel().getServer().getStructureManager();
         StructureTemplate template = manager.get(VOID_BOAT_TEMPLATE).orElse(null);
         if (template == null) {
@@ -118,70 +121,70 @@ public class BlockLevelNullGenerator extends SimpleGenerator {
             return;
         }
         BlockPos origin = VOID_BOAT_ORIGIN;
-        // 忽略结构方块（数据标记方块不放置，只作定位点）——原版末地船同款 processor
+        // 按模板的 final_state 清除定位用拼图方块，避免实体与船体重叠。
         StructurePlaceSettings settings = new StructurePlaceSettings()
-                .addProcessor(BlockIgnoreProcessor.STRUCTURE_BLOCK);
-        template.placeInWorld(level, origin, origin, settings, level.getRandom(), Block.UPDATE_NONE);
+                .addProcessor(BlockIgnoreProcessor.STRUCTURE_BLOCK)
+                .addProcessor(JigsawReplacementProcessor.INSTANCE);
+        if (!template.placeInWorld(level, origin, origin, settings, level.getRandom(), Block.UPDATE_NONE)) {
+            return;
+        }
 
-        // 拼图方块标记（原版结构方块 DATA 模式已移除，用拼图方块 name 代替）：
-        // name 含 "elytra" → 鞘翅展示框；name 含 "sentry" → 黑石潜伏者。
-        // 拼图方块本身替换为黑石（船身材质），作为展示框挂点。
-        boolean hasMarkers = false;
+        // 当前模板只有 elytra 标记，守卫和展示框必须独立兜底。
+        boolean hasFrame = false;
+        boolean hasSentry = false;
         for (StructureTemplate.JigsawBlockInfo jigsaw : template.getJigsaws(origin, Rotation.NONE)) {
             BlockPos p = jigsaw.info().pos();
             String name = jigsaw.name().getPath();
-            level.setBlock(p, Blocks.BLACKSTONE.defaultBlockState(), Block.UPDATE_NONE);
-            if (name.contains("elytra")) {
-                hasMarkers = true;
-                ItemFrame frame = new ItemFrame(level.getLevel(), p, Direction.SOUTH);
-                frame.setItem(new ItemStack(Items.ELYTRA), false);
-                level.addFreshEntity(frame);
+            if (name.contains("elytra") && !hasFrame) {
+                hasFrame = placeFrame(level, p, JigsawBlock.getFrontFacing(jigsaw.info().state()));
             } else if (name.contains("sentry")) {
-                hasMarkers = true;
-                var shulker = ModEntities.BLACKSTONE_SHULKER.get().create(level.getLevel(), EntitySpawnReason.STRUCTURE);
-                if (shulker != null) {
-                    shulker.setPos(p.getX() + 0.5, p.getY(), p.getZ() + 0.5);
-                    shulker.setYRot(0);
-                    shulker.setXRot(0);
-                    level.addFreshEntity(shulker);
-                }
+                hasSentry |= placeSentry(level, p);
             }
         }
 
-        // 模板没有标记时的兜底：固定位置潜伏者 + 扫描鞘翅挂点
-        if (!hasMarkers) {
+        if (!hasSentry) {
             for (BlockPos spot : SHULKER_SPOTS) {
-                BlockPos p = origin.offset(spot);
-                var shulker = ModEntities.BLACKSTONE_SHULKER.get().create(level.getLevel(), EntitySpawnReason.STRUCTURE);
-                if (shulker != null) {
-                    shulker.setPos(p.getX() + 0.5, p.getY(), p.getZ() + 0.5);
-                    shulker.setYRot(0);
-                    shulker.setXRot(0);
-                    level.addFreshEntity(shulker);
-                }
+                placeSentry(level, origin.offset(spot));
             }
-            BlockPos framePos = findFrameSpot(level, origin);
-            if (framePos != null) {
-                ItemFrame frame = new ItemFrame(level.getLevel(), framePos, Direction.NORTH);
-                frame.setItem(new ItemStack(Items.ELYTRA), false);
-                level.addFreshEntity(frame);
-            }
+        }
+        if (!hasFrame) {
+            findFrameSpot(level, origin);
         }
     }
 
-    private static BlockPos findFrameSpot(WorldGenLevel level, BlockPos origin) {
+    private static boolean placeSentry(WorldGenLevel level, BlockPos pos) {
+        BlockPos floor = pos.below();
+        if (!level.isEmptyBlock(pos) || !level.isEmptyBlock(pos.above())
+                || !level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)) {
+            return false;
+        }
+        var shulker = ModEntities.BLACKSTONE_SHULKER.get().create(level.getLevel(), EntitySpawnReason.STRUCTURE);
+        if (shulker == null) return false;
+        shulker.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        return level.addFreshEntity(shulker);
+    }
+
+    private static boolean placeFrame(WorldGenLevel level, BlockPos pos, Direction facing) {
+        if (!level.isEmptyBlock(pos) || !level.getBlockState(pos.relative(facing.getOpposite())).isSolid()) {
+            return false;
+        }
+        ItemFrame frame = new ItemFrame(level.getLevel(), pos, facing);
+        frame.setSilent(true);
+        frame.setItem(new ItemStack(Items.ELYTRA), false);
+        frame.setSilent(false);
+        return level.addFreshEntity(frame);
+    }
+
+    private static void findFrameSpot(WorldGenLevel level, BlockPos origin) {
         for (int z = 27; z >= 10; z--) {
             for (int y = 14; y >= 4; y--) {
                 for (int x = 0; x < 13; x++) {
-                    BlockPos p = origin.offset(x, y, z);
-                    if (!level.getBlockState(p).isAir()
-                            && level.getBlockState(p.relative(Direction.NORTH)).isAir()) {
-                        return p;
+                    if (placeFrame(level, origin.offset(x, y, z).north(), Direction.NORTH)) {
+                        return;
                     }
                 }
             }
         }
-        return null;
     }
 
     @Override

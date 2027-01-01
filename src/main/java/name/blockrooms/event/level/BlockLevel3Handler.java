@@ -2,10 +2,8 @@ package name.blockrooms.event.level;
 
 import name.blockrooms.util.ModLevels;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
@@ -14,9 +12,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.event.entity.EntityMobGriefingEvent;
 import net.neoforged.neoforge.event.entity.living.MobSpawnEvent;
-import net.neoforged.neoforge.event.level.BlockDropsEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
@@ -25,12 +23,21 @@ import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
 public class BlockLevel3Handler {
     @SubscribeEvent
     public static void onBlockBreak(BreakBlockEvent event) {
-        if (event.getPlayer().isCreative() || event.getPlayer().isSpectator()) return;
-        if (shouldHandle(event.getLevel())) {
-            if (!event.getState().is(BlockTags.create(Identifier.fromNamespaceAndPath("c", "ores_in_ground/stone")))
-                || !event.getState().is(Blocks.REDSTONE_WIRE)) {
-                event.setCanceled(true);
-            }
+        if (!shouldHandle(event.getLevel()) || event.getPlayer().isCreative() || event.getPlayer().isSpectator()) return;
+        if (event.getState().is(Blocks.REDSTONE_WIRE)) return;
+        if (!event.getState().is(Tags.Blocks.ORES_IN_GROUND_STONE)) {
+            event.setCanceled(true);
+            return;
+        }
+        // 错误工具挖矿不会触发掉落事件。等原版处理完破坏与掉落，只回填仍为空气的格子。
+        if (event.getLevel() instanceof ServerLevel level) {
+            BlockPos pos = event.getPos().immutable();
+            var server = level.getServer();
+            server.schedule(server.wrapRunnable(() -> {
+                if (level.isLoaded(pos) && level.isEmptyBlock(pos)) {
+                    level.setBlock(pos, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+                }
+            }));
         }
     }
 
@@ -54,14 +61,6 @@ public class BlockLevel3Handler {
                 (player.isCreative() || player.isSpectator())) return;
         if (shouldHandle(event.getLevel())) {
             event.setCanceled(true);
-        }
-    }
-
-    @SubscribeEvent
-    public static void onBlockDrops(BlockDropsEvent event) {
-        if (!shouldHandle(event.getLevel())) return;
-        if (event.getState().is(BlockTags.create(Identifier.fromNamespaceAndPath("c", "ores_in_ground/stone")))) {
-            event.getLevel().setBlock(event.getPos(), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
         }
     }
 

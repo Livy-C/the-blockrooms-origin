@@ -19,10 +19,12 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -99,6 +101,7 @@ public class BlockLevel2Generator extends SimpleGenerator {
         placeWorldTemplate(level, chunk);
         placeDecorations(level, chunk);
         super.applyBiomeDecoration(level, chunk, structureManager);
+        placeAnomalousLever(level, chunk.getPos());
     }
 
     private static final int CHEST_DENOM = 25;
@@ -107,6 +110,43 @@ public class BlockLevel2Generator extends SimpleGenerator {
     private static final int TORCH_DENOM = 8;
     private static final int SHULKER_ON_IRON_DENOM = 3;
     private static final int SPECIAL_ROOM_CHEST_DENOM = 24;
+    private static final int LEVER_DENOM = 24;
+    private static final int LEVER_Y = INTERIOR_MIN_Y + 1;
+
+    private static boolean isLeverChunk(long seed, ChunkPos cp) {
+        return hash2(seed, cp.x(), cp.z()) % LEVER_DENOM == 0
+                && !isSpecialChunk(seed, cp.x(), cp.z()) && !isHeatMachineChunk(seed, cp.x(), cp.z());
+    }
+
+    /** 门和装饰生成后，仅在普通隧道的空位嵌入一块磁石，拉杆朝向通道。 */
+    private static void placeAnomalousLever(WorldGenLevel level, ChunkPos cp) {
+        if (!isLeverChunk(level.getSeed(), cp)) return;
+        for (int x = 3; x <= 12; x++) {
+            for (int z = 3; z <= 12; z++) {
+                BlockPos p = cp.getBlockAt(x, LEVER_Y, z);
+                if (!level.getBlockState(p).isAir() || !level.getBlockState(p.below()).isAir()
+                        || !level.getBlockState(p.below(2)).is(Blocks.SMOOTH_STONE)) continue;
+                for (Direction facing : Direction.Plane.HORIZONTAL) {
+                    BlockPos wall = p.relative(facing.getOpposite());
+                    if (!level.getBlockState(wall).is(Blocks.STONE_BRICKS)
+                            || !level.getBlockState(wall.relative(facing.getClockWise())).is(Blocks.STONE_BRICKS)
+                            || !level.getBlockState(wall.relative(facing.getCounterClockWise())).is(Blocks.STONE_BRICKS)) continue;
+                    level.setBlock(wall, Blocks.LODESTONE.defaultBlockState(), Block.UPDATE_NONE);
+                    level.setBlock(p, Blocks.LEVER.defaultBlockState().setValue(LeverBlock.FACE, AttachFace.WALL)
+                            .setValue(LeverBlock.FACING, facing), Block.UPDATE_NONE);
+                    return;
+                }
+            }
+        }
+    }
+
+    public static boolean isAnomalousLever(WorldGenLevel level, BlockPos pos) {
+        if (pos.getY() != LEVER_Y) return false;
+        BlockState state = level.getBlockState(pos);
+        return state.is(Blocks.LEVER) && state.getValue(LeverBlock.FACE) == AttachFace.WALL
+                && isLeverChunk(level.getSeed(), ChunkPos.containing(pos))
+                && level.getBlockState(pos.relative(state.getValue(LeverBlock.FACING).getOpposite())).is(Blocks.LODESTONE);
+    }
 
     private static void placeDecorations(WorldGenLevel level, ChunkAccess chunk) {
         long seed = level.getSeed();
@@ -153,10 +193,11 @@ public class BlockLevel2Generator extends SimpleGenerator {
         int total = 3 + (int) (h % 2);
         int forward = 1 + (int) ((h >>> 8) % (total - 1));
         int backward = total - 1 - forward;
+        ChunkPos cp = ChunkPos.containing(start);
         BlockPos tip = null;
         for (int i = -backward; i <= forward; i++) {
             BlockPos q = start.relative(dir, i);
-            if (!level.getBlockState(q).isAir()
+            if (!cp.contains(q) || !level.getBlockState(q).isAir()
                     || !level.getBlockState(q.below()).is(Blocks.SMOOTH_STONE)
                     || !wallAdjacent(level, q)
                     || tunnelDir(level, q) == null) {

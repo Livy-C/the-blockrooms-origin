@@ -9,6 +9,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.vehicle.minecart.MinecartChest;
 import net.minecraft.world.level.ChunkPos;
@@ -19,6 +20,7 @@ import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -32,6 +34,7 @@ import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
 
 import java.util.List;
@@ -51,9 +54,10 @@ public class BlockLevel3Generator extends SimpleGenerator {
     public static final int TUNNEL_MAX = 9;
     public static final int TRAP_MIN_Y = 60;
 
+    private static final Identifier DRIVE_BOX = id("bl3_drive3_box");
     private static final Identifier[] DRIVE_TEMPLATES = {
             id("bl3_drive1"), id("bl3_drive2"), id("bl3_drive2_notramcar"), id("bl3_drive3"),
-            id("bl3_drive3_box"), id("bl3_drive4_button"), id("bl3_drive4_button2"),
+            DRIVE_BOX, id("bl3_drive4_button"), id("bl3_drive4_button2"),
             id("bl3_drive_dark1"), id("bl3_drive_dark2"), id("bl3_drive_dark2_notramcar")
     };
     private static final Identifier[] ACROSS_TEMPLATES = {
@@ -179,6 +183,7 @@ public class BlockLevel3Generator extends SimpleGenerator {
             level.setBlock(railPos, Blocks.RAIL.defaultBlockState(), Block.UPDATE_NONE);
             MinecartChest cart = new MinecartChest(EntityTypes.CHEST_MINECART, level.getLevel());
             cart.setPos(railPos.getX() + 0.5, railPos.getY(), railPos.getZ() + 0.5);
+            cart.setLootTable(BuiltInLootTables.ABANDONED_MINESHAFT, hash(seed, cp, layer, 0, 0xA1));
             level.addFreshEntity(cart);
         }
 
@@ -198,6 +203,16 @@ public class BlockLevel3Generator extends SimpleGenerator {
                 level.setBlock(new BlockPos(cp.getMinBlockX() + sx, y, cp.getMinBlockZ() + sz - 1),
                         Blocks.LADDER.defaultBlockState().setValue(net.minecraft.world.level.block.LadderBlock.FACING, Direction.SOUTH),
                         Block.UPDATE_NONE);
+            }
+        }
+
+        // 只替换开放通道末端的石墙，避开模板、矿石和竖井，并确保出口前能站人。
+        if ((east || south) && hash(seed, cp, layer, 0, 0xA2) % 24 == 0) {
+            BlockPos exit = cp.getBlockAt(east ? 13 : TUNNEL_MIN - 1, baseY + 2, east ? TUNNEL_MIN - 1 : 13);
+            BlockPos front = exit.relative(east ? Direction.SOUTH : Direction.EAST);
+            if (chunk.getBlockState(exit).is(Blocks.STONE) && chunk.getBlockState(front).isAir()
+                    && chunk.getBlockState(front.below()).isAir() && chunk.getBlockState(front.below(2)).is(Blocks.STONE)) {
+                level.setBlock(exit, Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true), Block.UPDATE_NONE);
             }
         }
     }
@@ -293,7 +308,17 @@ public class BlockLevel3Generator extends SimpleGenerator {
             return;
         }
         if (level instanceof WorldGenRegion region && placeDryTunnel(region, chunk, template, origin)) return;
-        template.placeInWorld(level, origin, origin, new StructurePlaceSettings(), level.getRandom(), Block.UPDATE_NONE);
+        StructurePlaceSettings settings = new StructurePlaceSettings();
+        if (!template.placeInWorld(level, origin, origin, settings, level.getRandom(), Block.UPDATE_NONE)) return;
+        Block reward = id.equals(DRIVE_BOX) ? Blocks.CHEST : id.equals(SPECIAL_Z) ? Blocks.BARREL : null;
+        if (reward == null) return;
+        for (var info : template.filterBlocks(origin, settings, reward)) {
+            if (chunk.getPos().contains(info.pos()) && level.getBlockEntity(info.pos()) instanceof RandomizableContainer container
+                    && container.getLootTable() == null && container.isEmpty()) {
+                // 保留原版放置模板时写入的 LootTableSeed。
+                container.setLootTable(BuiltInLootTables.ABANDONED_MINESHAFT);
+            }
+        }
     }
 
     /**
