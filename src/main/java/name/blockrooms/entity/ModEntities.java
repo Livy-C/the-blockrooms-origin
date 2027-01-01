@@ -2,7 +2,13 @@ package name.blockrooms.entity;
 
 import name.blockrooms.Blockrooms;
 import name.blockrooms.entity.projectiles.BlockProjectile;
+import name.blockrooms.entity.projectiles.DiscProjectile;
+import name.blockrooms.entity.projectiles.EnhancedFireworkRocket;
 import name.blockrooms.entity.projectiles.ItemProjectile;
+import name.blockrooms.entity.projectiles.TNTMinecartProjectile;
+import name.blockrooms.entity.projectiles.TNTProjectile;
+import name.blockrooms.entity.projectiles.ToolItemProjectile;
+import name.blockrooms.entity.projectiles.UndamagedThrownEnderpearl;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -24,6 +30,26 @@ public class ModEntities {
     public static final DeferredHolder<EntityType<?>, EntityType<BlockProjectile>> BLOCK_PROJECTILE =
             ENTITY_TYPES.register("block_projectile", id ->
                     EntityType.Builder.of(BlockProjectile::new, MobCategory.MISC).sized(1.0f,1.0f).build(entityId(id)));
+
+    // Distinct factories preserve each projectile's behavior across chunk reloads.
+    public static final DeferredHolder<EntityType<?>, EntityType<ToolItemProjectile>> TOOL_PROJECTILE =
+            ENTITY_TYPES.register("tool_projectile", id -> EntityType.Builder.<ToolItemProjectile>of(ToolItemProjectile::new, MobCategory.MISC)
+                    .noLootTable().sized(0.5F, 0.5F).build(entityId(id)));
+    public static final DeferredHolder<EntityType<?>, EntityType<DiscProjectile>> DISC_PROJECTILE =
+            ENTITY_TYPES.register("disc_projectile", id -> EntityType.Builder.<DiscProjectile>of(DiscProjectile::new, MobCategory.MISC)
+                    .noLootTable().sized(0.5F, 0.5F).build(entityId(id)));
+    public static final DeferredHolder<EntityType<?>, EntityType<TNTProjectile>> GUNBOW_TNT =
+            ENTITY_TYPES.register("gunbow_tnt", id -> EntityType.Builder.<TNTProjectile>of(TNTProjectile::new, MobCategory.MISC)
+                    .noLootTable().fireImmune().sized(0.98F, 0.98F).eyeHeight(0.15F).clientTrackingRange(10).build(entityId(id)));
+    public static final DeferredHolder<EntityType<?>, EntityType<TNTMinecartProjectile>> GUNBOW_TNT_MINECART =
+            ENTITY_TYPES.register("gunbow_tnt_minecart", id -> EntityType.Builder.<TNTMinecartProjectile>of(TNTMinecartProjectile::new, MobCategory.MISC)
+                    .noLootTable().sized(0.98F, 0.7F).passengerAttachments(0.1875F).clientTrackingRange(8).build(entityId(id)));
+    public static final DeferredHolder<EntityType<?>, EntityType<EnhancedFireworkRocket>> GUNBOW_FIREWORK =
+            ENTITY_TYPES.register("gunbow_firework", id -> EntityType.Builder.<EnhancedFireworkRocket>of(EnhancedFireworkRocket::new, MobCategory.MISC)
+                    .noLootTable().sized(0.25F, 0.25F).clientTrackingRange(4).build(entityId(id)));
+    public static final DeferredHolder<EntityType<?>, EntityType<UndamagedThrownEnderpearl>> GUNBOW_PEARL =
+            ENTITY_TYPES.register("gunbow_pearl", id -> EntityType.Builder.<UndamagedThrownEnderpearl>of(UndamagedThrownEnderpearl::new, MobCategory.MISC)
+                    .noLootTable().sized(0.25F, 0.25F).clientTrackingRange(4).build(entityId(id)));
 
     public static final DeferredHolder<EntityType<?>, EntityType<BloodZombie>> BLOOD_ZOMBIE =
             ENTITY_TYPES.register("blood_zombie", id ->

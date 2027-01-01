@@ -1,72 +1,72 @@
 package name.blockrooms.entity.projectiles;
 
+import name.blockrooms.entity.ModEntities;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.EntityReference;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.vehicle.minecart.MinecartTNT;
-import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.gamerules.GameRules;
-import net.minecraft.world.phys.EntityHitResult;
-import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Comparator;
+public class TNTMinecartProjectile extends MinecartTNT implements TraceableEntity {
+    private @Nullable EntityReference<LivingEntity> shooter;
 
-public class TNTMinecartProjectile extends MinecartTNT {
-    public TNTMinecartProjectile(EntityType<? extends MinecartTNT> p_478532_, Level p_481071_) {
-        super(p_478532_, p_481071_);
+    public TNTMinecartProjectile(EntityType<? extends MinecartTNT> type, Level level) {
+        super(type, level);
     }
 
-    protected Collection<EntityHitResult> findHitEntities(Vec3 start, Vec3 end) {
-        return ProjectileUtil.getManyEntityHitResult(
-                this.level(), this, start, end, this.getBoundingBox().expandTowards(this.getDeltaMovement()).inflate(1.0), (entity) -> true, false
-        );
+    public TNTMinecartProjectile(Level level, LivingEntity owner) {
+        this(ModEntities.GUNBOW_TNT_MINECART.get(), level);
+        shooter = EntityReference.of(owner);
+    }
+
+    @Override
+    public @Nullable LivingEntity getOwner() {
+        return EntityReference.getLivingEntity(shooter, level());
+    }
+
+    @Override
+    protected double getMaxSpeed(ServerLevel level) {
+        // Do not clamp airborne shots to vanilla minecart rail speed.
+        return isOnRails() ? super.getMaxSpeed(level) : Math.max(super.getMaxSpeed(level), getDeltaMovement().horizontalDistance());
     }
 
     @Override
     public void tick() {
+        if (!isAlive()) return;
+        if (!level().isClientSide() && GunbowExplosive.moveToImpact(this, getOwner())) {
+            explode(null, getDeltaMovement().horizontalDistanceSqr());
+            return;
+        }
         super.tick();
-        while (this.isAlive()) {
-            Vec3 vec32 = this.position();
-            Vec3 vec3 = getDeltaMovement();
-            HitResult hitResult = this.level()
-                    .clipIncludingBorder(new ClipContext(vec32, vec32.add(vec3), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
-            ArrayList<EntityHitResult> arraylist = new ArrayList<>(this.findHitEntities(vec3, hitResult.getLocation()));
-            arraylist.sort(Comparator.comparingDouble(p_481016_ -> vec3.distanceToSqr(p_481016_.getEntity().position())));
-            EntityHitResult entityhitresult = arraylist.isEmpty() ? null : arraylist.getFirst();
-            if(entityhitresult != null){
-                hitResult = entityhitresult;
-            }
-            if (this.isAlive() && hitResult.getType() != HitResult.Type.MISS) {
-                explode();
-                this.needsSync = true;
-            }
+        if (horizontalCollision || verticalCollision) {
+            explode(null, getDeltaMovement().horizontalDistanceSqr());
         }
     }
-    protected void explode() {
-        if (this.level() instanceof ServerLevel serverlevel && serverlevel.getGameRules().get(GameRules.TNT_EXPLODES)) {
-            this.level()
-                    .explode(
-                            this,
-                            Explosion.getDefaultDamageSource(this.level(), this),
-                            null,
-                            this.getX(),
-                            this.getY(0.0625),
-                            this.getZ(),
-                            (float) (6.0f * this.random.nextDouble() * 1.5),
-                            false,
-                            Level.ExplosionInteraction.TNT
-                    );
-        }
-    }
-
 
     @Override
-    public int getFuse() {
-        return -1;
+    protected void explode(@Nullable DamageSource source, double speedSqr) {
+        // Vanilla may trigger both a fuse and a collision in the same tick.
+        if (level().isClientSide() || !isAlive()) return;
+        discard();
+        GunbowExplosive.explode(this, source != null ? source : damageSources().explosion(this, getOwner()),
+                (float) (6.0F * random.nextDouble() * 1.5));
+    }
+
+    @Override
+    protected void addAdditionalSaveData(ValueOutput output) {
+        super.addAdditionalSaveData(output);
+        EntityReference.store(shooter, output, "gunbow_owner");
+    }
+
+    @Override
+    protected void readAdditionalSaveData(ValueInput input) {
+        super.readAdditionalSaveData(input);
+        shooter = EntityReference.read(input, "gunbow_owner");
     }
 }

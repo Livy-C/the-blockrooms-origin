@@ -1,5 +1,6 @@
 package name.blockrooms.entity.projectiles;
 
+import name.blockrooms.entity.ModEntities;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,8 +21,11 @@ public class UndamagedThrownEnderpearl extends ThrownEnderpearl {
         super(p_478915_, p_480017_);
     }
 
-    public UndamagedThrownEnderpearl(Level level, LivingEntity owner, ItemStack stack){
-        super(level, owner, stack);
+    public UndamagedThrownEnderpearl(Level level, LivingEntity owner, ItemStack stack) {
+        this(ModEntities.GUNBOW_PEARL.get(), level);
+        setPos(owner.getX(), owner.getEyeY() - 0.1F, owner.getZ());
+        setItem(stack);
+        setOwner(owner);
     }
 
     @Override
@@ -45,20 +49,24 @@ public class UndamagedThrownEnderpearl extends ThrownEnderpearl {
                 Vec3 vec3 = this.oldPosition();
                 if (entity instanceof ServerPlayer serverplayer) {
                     if (serverplayer.connection.isAcceptingMessages()) {
-                        net.neoforged.neoforge.event.entity.EntityTeleportEvent.EnderPearl event = net.neoforged.neoforge.event.EventHooks.onEnderPearlLand(serverplayer, this.getX(), this.getY(), this.getZ(), this, 5.0F, result);
-                        if (!event.isCanceled()) { // Don't indent to lower patch size
+                        var event = net.neoforged.neoforge.event.EventHooks.onEnderPearlLand(serverplayer, this.getX(), this.getY(), this.getZ(), this, 0.0F, result);
+                        if (!event.isCanceled()) {
                             if (this.isOnPortalCooldown()) {
                                 entity.setPortalCooldown();
                             }
 
-                            ServerPlayer serverplayer1 = serverplayer.teleport(
+                            ServerPlayer teleported = serverplayer.teleport(
                                     new TeleportTransition(
                                             serverlevel, event.getTarget(), entity.getDeltaMovement(), entity.getYRot(), entity.getXRot(), TeleportTransition.DO_NOTHING
                                     )
                             );
 
-                            this.playSound(serverlevel, vec3);
-                        } //Forge: End
+                            if (teleported != null) {
+                                teleported.resetFallDistance();
+                                teleported.resetCurrentImpulseContext();
+                                this.playSound(serverlevel, event.getTarget());
+                            }
+                        }
                     }
                 } else {
                     Entity entity1 = entity.teleport(

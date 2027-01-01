@@ -19,8 +19,6 @@ import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 
-import java.util.Objects;
-
 public class BlockProjectile extends ArrowLikeProjectile {
 
     public BlockProjectile(EntityType<? extends Projectile> p_37248_, Level p_37249_) {
@@ -99,9 +97,9 @@ public class BlockProjectile extends ArrowLikeProjectile {
     @Override
     protected void onHitEntity(EntityHitResult result) {
         super.onHitEntity(result);
-        if(Objects.equals(result.getEntity(), getOwner())) return;
-        if(this.getOwner() instanceof LivingEntity l && this.level() instanceof ServerLevel sl){
-            result.getEntity().hurtServer(sl, damageSources().mobProjectile(this, l), 5.0f);
+        if (ownedBy(result.getEntity())) return;
+        if (getOwner() instanceof LivingEntity owner && level() instanceof ServerLevel server) {
+            result.getEntity().hurtServer(server, damageSources().mobProjectile(this, owner), 5.0F);
         }
         dropAndDiscard();
     }
@@ -109,8 +107,7 @@ public class BlockProjectile extends ArrowLikeProjectile {
     @Override
     protected void onHitBlock(BlockHitResult result) {
         super.onHitBlock(result);
-        if (this.level().isClientSide()) return;
-        dropAndDiscard();
+        land(result.getBlockPos().relative(result.getDirection()));
     }
 
     @Override
@@ -120,7 +117,21 @@ public class BlockProjectile extends ArrowLikeProjectile {
 
     @Override
     public void dropAndDiscard() {
-        FallingBlockEntity.fall(this.level(), new BlockPos(this.getBlockX(), this.getBlockY(), this.getBlockZ()), this.getBlockState());
-        this.discard();
+        land(blockPosition());
+    }
+
+    private void land(BlockPos pos) {
+        if (isRemoved() || !(level() instanceof ServerLevel server)) return;
+        BlockState state = getBlockState();
+        discard();
+        if (state.isAir()) return;
+        // fall() replaces its source block with fluid/air. Never pass the impacted wall or an occupied cell.
+        if (server.isInWorldBounds(pos) && server.getWorldBorder().isWithinBounds(pos)
+                && server.hasChunkAt(pos) && server.getBlockState(pos).isAir() && state.getFluidState().isEmpty()
+                && getOwner() != null && mayInteract(server, pos)) {
+            FallingBlockEntity falling = FallingBlockEntity.fall(server, pos, state);
+            if (falling.isAddedToLevel() || falling.isRemoved()) return;
+        }
+        spawnAtLocation(server, state.getBlock());
     }
 }
