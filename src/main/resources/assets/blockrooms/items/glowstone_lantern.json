@@ -1,14 +1,47 @@
 {
     "model": {
-        "type": "minecraft:condition",
-        "on_false": {
-            "type": "minecraft:model",
-            "model": "blockrooms:item/glowstone_lantern"
-        },
-        "on_true": {
-            "type": "minecraft:model",
-            "model": "blockrooms:item/glowstone_lantern_empty"
-        },
-        "property": "minecraft:broken"
+        "type": "minecraft:select",
+        "property": "minecraft:display_context",
+        "cases": [
+            {
+                "when": [
+                    "firstperson_righthand",
+                    "firstperson_lefthand",
+                    "thirdperson_righthand",
+                    "thirdperson_lefthand",
+                    "ground"
+                ],
+                "model": {
+                    "type": "minecraft:composite",
+                    "models": [
+                        {
+                            "type": "minecraft:model",
+                            "model": "blockrooms:item/glowstone_lantern_3d_frame"
+                        },
+                        {
+                            "type": "minecraft:condition",
+                            "property": "minecraft:broken",
+                            "on_true": { "type": "minecraft:empty" },
+                            "on_false": {
+                                "type": "minecraft:model",
+                                "model": "blockrooms:item/glowstone_lantern_3d_core"
+                            }
+                        }
+                    ]
+                }
+            }
+        ],
+        "fallback": {
+            "type": "minecraft:condition",
+            "property": "minecraft:broken",
+            "on_false": {
+                "type": "minecraft:model",
+                "model": "blockrooms:item/glowstone_lantern"
+            },
+            "on_true": {
+                "type": "minecraft:model",
+                "model": "blockrooms:item/glowstone_lantern_empty"
+            }
+        }
     }
 }

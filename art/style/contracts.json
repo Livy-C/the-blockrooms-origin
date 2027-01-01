@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "description": "Per-asset vanilla derivation contracts approved by the project owner. Agents may add or tighten entries only after explicit approval; never remove or broaden entries.",
+  "assets": {
+    "art/blockbench/glowstone_lantern_3d.bbmodel": {
+      "kind": "model",
+      "category": "item",
+      "based_on": ["minecraft:block/lantern", "minecraft:block/template_lantern"],
+      "exports": [],
+      "max_cubes": 12,
+      "scope": "仅制作荧石提灯预览工程。保持原版 6×7×6 方身、4×2×4 顶盖，按现用图标分出上下板、四角柱、背部支架与可隐藏的 4×5×4 灯芯，顶部改为向右上方倾斜 45° 的提手。只使用本次批准的 16×16 贴图，不改游戏内资源。",
+      "approved": true
+    },
+    "art/blockbench/textures/glowstone_lantern_3d.png": {
+      "kind": "texture",
+      "category": "item",
+      "based_on": "minecraft:textures/item/lantern.png",
+      "style_refs": ["minecraft:textures/item/glowstone_dust.png", "minecraft:textures/block/glowstone.png"],
+      "derivation": "retouch",
+      "max_changed_fraction": 0.35,
+      "max_colors": 10,
+      "alpha": "binary",
+      "scope": "仅为荧石提灯预览模型微调原版物品灯笼：沿用上下边框和方身分区，提手向右上偏，支柱及顶盖用灯笼灰蓝色，灯芯按现用图标的明暗分布替换为原版荧石粉与荧石色。保留 16×16 硬边像素，不加装饰、发光或渐变。",
+      "approved": true
+    },
+    "art/blockbench/glowstone_lantern_game.bbmodel": {
+      "kind": "model",
+      "category": "item",
+      "based_on": ["minecraft:block/lantern", "minecraft:block/template_lantern"],
+      "exports": [
+        "src/main/resources/assets/blockrooms/models/item/glowstone_lantern_3d_frame.json",
+        "src/main/resources/assets/blockrooms/models/item/glowstone_lantern_3d_core.json"
+      ],
+      "max_cubes": 12,
+      "scope": "荧石提灯游戏版，保持已批准预览的原版方身、顶盖、45° 斜提手、12 个立方体及 UV 不变。铁框和提手 11 块，灯芯 1 块，仅灯芯使用原版 light_emission，不加光晕。仅调整显示姿态和 src/main/resources/assets/blockrooms/items/glowstone_lantern.json 的模型选择，第一、第三人称与掉落物用 3D，耐久耗尽隐藏灯芯，物品栏沿用二维图标。",
+      "approved": true
+    },
+    "src/main/resources/assets/blockrooms/textures/item/glowstone_lantern_3d.png": {
+      "kind": "texture",
+      "category": "item",
+      "based_on": "minecraft:textures/item/lantern.png",
+      "style_refs": ["minecraft:textures/item/glowstone_dust.png", "minecraft:textures/block/glowstone.png"],
+      "derivation": "retouch",
+      "max_changed_fraction": 0.176,
+      "max_colors": 9,
+      "alpha": "binary",
+      "scope": "荧石提灯游戏版只复用已批准的 16×16 预览贴图，原版灯笼灰蓝框、荧石粉和荧石色灯芯；相对原版改动 45/256 像素，不再改动像素、透明度或颜色。",
+      "approved": true
+    }
+  }
+}
