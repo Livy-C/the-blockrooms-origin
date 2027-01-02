@@ -22,7 +22,7 @@ public final class BlockLevel2Temperature {
     public static final float BASE_TEMPERATURE = 37.0F;
     public static final float DAMAGE_THRESHOLD = 40.0F;
     public static final float ENCLOSED_BONUS = 8.0F;
-    public static final float MACHINE_RADIUS = 400.0F;
+    public static final float MACHINE_RADIUS = 100.0F;
     public static final float MACHINE_EDGE_OVERHEAT = 4.0F;
     public static final float MACHINE_PEAK_OVERHEAT = 11.0F;
     public static final float DAMAGE_PER_HIT = 1.0F;
@@ -68,7 +68,7 @@ public final class BlockLevel2Temperature {
 
     public static float temperatureAt(Level level, BlockPos pos) {
         float t = BASE_TEMPERATURE + machineHeat(level, pos);
-        if (isEnclosed(level, pos)) {
+        if (isEnclosed(level, pos) && !(level instanceof ServerLevel server && BlockLevel2Generator.isVentilatedOutpost(server, pos))) {
             t += ENCLOSED_BONUS;
         }
         return t;

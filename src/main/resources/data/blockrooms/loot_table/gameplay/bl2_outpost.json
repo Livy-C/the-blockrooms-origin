@@ -1,0 +1,23 @@
+{
+    "type": "minecraft:chest",
+    "pools": [
+        {
+            "rolls": 1,
+            "entries": [
+                { "type": "minecraft:item", "name": "blockrooms:heat_insulation_helmet" },
+                { "type": "minecraft:item", "name": "blockrooms:heat_insulation_chestplate" },
+                { "type": "minecraft:item", "name": "blockrooms:heat_insulation_leggings" },
+                { "type": "minecraft:item", "name": "blockrooms:heat_insulation_boots" }
+            ]
+        },
+        {
+            "rolls": 2,
+            "entries": [
+                { "type": "minecraft:item", "name": "blockrooms:temperature_sensor" },
+                { "type": "minecraft:item", "name": "blockrooms:almond_milk_bucket", "weight": 2 },
+                { "type": "minecraft:item", "name": "minecraft:bread", "weight": 3 },
+                { "type": "minecraft:item", "name": "minecraft:emerald", "weight": 2 }
+            ]
+        }
+    ]
+}
