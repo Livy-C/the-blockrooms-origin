@@ -4,13 +4,12 @@ import name.blockrooms.Blockrooms;
 import name.blockrooms.util.ModLevels;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.world.level.Level;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -26,73 +25,67 @@ public class DimensionResourcePackHandler {
             ModLevels.BLOCKLEVEL_1, "high_contrast"
     );
 
-    private static ResourceKey<Level> lastDimension;
-
+    private static final Set<ResourceKey<Level>> FRONTROOMS = Set.of(Level.OVERWORLD, Level.NETHER, Level.END);
     private static final Set<String> ENABLED_BY_MOD = new LinkedHashSet<>();
 
     private static boolean stateLoaded;
     private static Path stateFile;
 
     @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post event) {
+    public static void onLogin(ClientPlayerNetworkEvent.LoggingIn event) {
+        applyDimension(event.getPlayer().level().dimension(), false);
+    }
+
+    @SubscribeEvent
+    public static void onClone(ClientPlayerNetworkEvent.Clone event) {
+        var from = event.getOldPlayer().level().dimension();
+        var to = event.getNewPlayer().level().dimension();
+        if (from.equals(to)) return;
+
+        boolean crossing = (FRONTROOMS.contains(from) && ModLevels.isInBlockrooms(to))
+                || (ModLevels.isInBlockrooms(from) && FRONTROOMS.contains(to));
+        applyDimension(to, crossing);
+    }
+
+    private static void applyDimension(ResourceKey<Level> current, boolean crossing) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null) {
-            return;
-        }
-        ResourceKey<Level> current = mc.level.dimension();
-        if (current.equals(lastDimension)) {
-            return;
-        }
-        lastDimension = current;
         if (!stateLoaded) {
             stateLoaded = true;
             ENABLED_BY_MOD.addAll(loadState());
+            ENABLED_BY_MOD.retainAll(DIMENSION_PACKS.values());
+            ENABLED_BY_MOD.removeAll(mc.options.resourcePacks);
         }
 
         PackRepository repo = mc.getResourcePackRepository();
         String targetPack = DIMENSION_PACKS.get(current);
 
-        if (targetPack != null && !ENABLED_BY_MOD.contains(targetPack)) {
-            enablePack(repo, targetPack);
-        } else if (!DIMENSION_PACKS.containsKey(current) && !ENABLED_BY_MOD.isEmpty()) {
-            restorePacks(repo);
+        boolean packsChanged = targetPack == null ? restorePacks(repo) : enablePack(repo, targetPack);
+        if (crossing || packsChanged) {
+            mc.delayTextureReload();
         }
     }
-    private static void enablePack(PackRepository repo, String packId) {
-        Pack pack = repo.getPack(packId);
-        if (pack == null) {
+
+    private static boolean enablePack(PackRepository repo, String packId) {
+        if (!repo.isAvailable(packId)) {
             Blockrooms.LOGGER.warn("DimensionResourcePack: pack '{}' not found", packId);
-            return;
+            return false;
         }
-        Set<String> selected = new LinkedHashSet<>();
-        for (Pack p : repo.getSelectedPacks()) {
-            selected.add(p.getId());
-        }
-        selected.add(packId);
+        if (!repo.addPack(packId)) return false;
         ENABLED_BY_MOD.add(packId);
         saveState();
-        repo.setSelected(selected);
-        Minecraft.getInstance().delayTextureReload();
-        Blockrooms.LOGGER.info("DimensionResourcePack: enabled '{}' in {}", packId, Minecraft.getInstance().level.dimension());
+        return true;
     }
 
-    private static void restorePacks(PackRepository repo) {
-        if (ENABLED_BY_MOD.isEmpty()) {
-            return;
+    private static boolean restorePacks(PackRepository repo) {
+        if (ENABLED_BY_MOD.isEmpty()) return false;
+        boolean changed = false;
+        for (String packId : ENABLED_BY_MOD) {
+            changed |= repo.removePack(packId);
         }
-        Set<String> selected = new LinkedHashSet<>();
-        for (Pack p : repo.getSelectedPacks()) {
-            selected.add(p.getId());
-        }
-        selected.removeAll(ENABLED_BY_MOD);
         ENABLED_BY_MOD.clear();
         saveState();
-        repo.setSelected(selected);
-        Minecraft.getInstance().delayTextureReload();
-        Blockrooms.LOGGER.info("DimensionResourcePack: restored packs in {}", Minecraft.getInstance().level.dimension());
+        return changed;
     }
-
-
 
     private static Path stateFile() {
         if (stateFile == null) {
