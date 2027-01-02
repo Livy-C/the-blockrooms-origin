@@ -9,6 +9,7 @@ import name.blockrooms.entity.BlackstoneShulker;
 import name.blockrooms.entity.BloodZombie;
 import name.blockrooms.entity.EnhancedSkeleton;
 import name.blockrooms.entity.ModEntities;
+import name.blockrooms.environment.InfestedWall;
 import name.blockrooms.environment.NoclipPoint;
 import name.blockrooms.item.ModCreativeModeTabs;
 import name.blockrooms.item.ModItems;
@@ -52,6 +53,7 @@ public class Blockrooms {
         ModDataComponents.register(modEventBus);
         ModEntities.register(modEventBus);
         ModStructures.register(modEventBus);
+        InfestedWall.TYPES.register(modEventBus);
         NoclipPoint.TYPES.register(modEventBus);
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
 

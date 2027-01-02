@@ -3,6 +3,7 @@ package name.blockrooms.world.generator;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import name.blockrooms.Blockrooms;
+import name.blockrooms.environment.InfestedWall;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -124,6 +125,7 @@ public class BlockLevel2Generator extends SimpleGenerator {
         Identifier template;
         boolean machine = isHeatMachineChunk(seed, x, z);
         boolean special = post == null && (machine || isSpecialChunk(seed, x, z));
+        boolean dark = post == null && !special && darkRegion(seed, x, z);
         if (post != null) {
             template = OUTPOST;
         } else if (special) {
@@ -134,10 +136,10 @@ public class BlockLevel2Generator extends SimpleGenerator {
             long hash = hashChunk(seed ^ 0x4E205C39L, x, z);
             int roll = Math.floorMod(hash, 10);
             template = tunnel.profiles[roll < 5 ? 0 : roll < 8 ? 1 : 2];
-            boolean dark = hashChunk(seed ^ 0xB12DA4CL, x >> 1, z >> 1) % 3 == 0;
             settings.setRotation(tunnel.rotation(mask, hash)).addProcessor(dark ? DARK : LIT);
         }
-        if (!place(level, template, post != null ? post : base, settings)) {
+        boolean placed = place(level, template, post != null ? post : base, settings);
+        if (!placed) {
             fallback(level, base, mask);
         } else {
             if (special) sealUnusedExits(level, base, mask);
@@ -145,6 +147,18 @@ public class BlockLevel2Generator extends SimpleGenerator {
         }
         super.applyBiomeDecoration(level, chunk, structureManager);
         if (post == null && isLeverChunk(seed, cp)) placeAnomalousLever(level, cp);
+        if (dark && placed) InfestedWall.generate(level, chunk, hashChunk(seed ^ 0x2F15E57L, x, z));
+    }
+
+    private static boolean darkRegion(long seed, int x, int z) {
+        return hashChunk(seed ^ 0xB12DA4CL, x >> 1, z >> 1) % 3 == 0;
+    }
+
+    public static boolean isDarkTunnel(ServerLevel level, BlockPos pos) {
+        long seed = level.getSeed();
+        int x = pos.getX() >> 4, z = pos.getZ() >> 4;
+        return pos.getY() >= INTERIOR_MIN_Y && pos.getY() <= INTERIOR_MAX_Y && darkRegion(seed, x, z)
+                && !isSpecialChunk(seed, x, z) && !isHeatMachineChunk(seed, x, z) && outpostAt(seed, x, z) == null;
     }
 
     private static boolean place(WorldGenLevel level, Identifier id, BlockPos origin, StructurePlaceSettings settings) {
