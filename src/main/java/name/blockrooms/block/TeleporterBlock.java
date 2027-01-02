@@ -17,6 +17,8 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
+
 public class TeleporterBlock extends Block implements EntityBlock {
     public static final String LAST_USE_TAG = "blockrooms.last_teleporter_use";
     private static final int COOLDOWN_TICKS = 10;
@@ -39,17 +41,19 @@ public class TeleporterBlock extends Block implements EntityBlock {
     @Override
     protected void entityInside(BlockState state, Level level, BlockPos pos, Entity entity,
                                 InsideBlockEffectApplier applier, boolean isInside) {
-        if (!(level instanceof ServerLevel serverLevel)) {
-            return;
+        if (level instanceof ServerLevel serverLevel && level.getBlockEntity(pos) instanceof TeleporterBlockEntity blockEntity) {
+            tryTeleport(serverLevel, entity, blockEntity.getTargets());
         }
-        if (!(level.getBlockEntity(pos) instanceof TeleporterBlockEntity blockEntity)) {
-            return;
-        }
+    }
+
+    public static void tryTeleport(ServerLevel level, Entity entity, List<TeleporterBlockEntity.Target> targets) {
+        if (entity.level() != level) return;
         CompoundTag data = entity.getPersistentData();
-        long now = serverLevel.getGameTime();
-        if (now - data.getLongOr(LAST_USE_TAG, -COOLDOWN_TICKS) < COOLDOWN_TICKS) return;
-        for (TeleporterBlockEntity.Target target : blockEntity.getTargets()) {
-            if (serverLevel.getServer().getLevel(target.dimension()) == null) continue;
+        long now = level.getGameTime();
+        long elapsed = now - data.getLongOr(LAST_USE_TAG, -COOLDOWN_TICKS);
+        if (elapsed >= 0 && elapsed < COOLDOWN_TICKS) return;
+        for (TeleporterBlockEntity.Target target : targets) {
+            if (level.getServer().getLevel(target.dimension()) == null) continue;
             data.putLong(LAST_USE_TAG, now);
             boolean moved = target.position() == null
                     ? TeleportUtils.teleportPlayer(entity, target.dimension())

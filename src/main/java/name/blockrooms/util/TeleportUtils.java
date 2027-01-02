@@ -1,6 +1,7 @@
 package name.blockrooms.util;
 
 import name.blockrooms.block.ModBlocks;
+import name.blockrooms.world.generator.BlockLevel1Generator;
 import name.blockrooms.world.generator.BlockLevelNullGenerator;
 import name.blockrooms.world.generator.TheGalleryGenerator;
 import net.minecraft.core.BlockPos;
@@ -104,7 +105,9 @@ public class TeleportUtils {
         BlockState floor = level.getBlockState(below);
         return (floor.isFaceSturdy(level, below, Direction.UP) || floor.is(BlockTags.WOOL_CARPETS))
                 && !EntityTypes.PLAYER.isBlockDangerous(floor) && !floor.is(ModBlocks.HEATED_IRON_BLOCK)
-                && isClear(level, pos) && isClear(level, pos.above());
+                && isClear(level, pos) && isClear(level, pos.above())
+                && !(level instanceof ServerLevel server && server.dimension() == ModLevels.BLOCKLEVEL_1
+                && BlockLevel1Generator.walkInExit(server, pos) != null);
     }
 
     private static boolean isClear(Level level, BlockPos pos) {

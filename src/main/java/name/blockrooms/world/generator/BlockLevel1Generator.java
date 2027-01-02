@@ -4,10 +4,8 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import name.blockrooms.Blockrooms;
 import name.blockrooms.block.ModBlocks;
-import name.blockrooms.block.entity.TeleporterBlockEntity;
 import name.blockrooms.event.level.BlockLevel1LightHandler;
 import name.blockrooms.mixin.StructureTemplateMixin;
-import name.blockrooms.util.ModLevels;
 import name.blockrooms.world.structure.BlockLevel1BetaBasePiece;
 import name.blockrooms.world.structure.BlockLevel1BetaBaseStructure;
 import net.minecraft.core.BlockPos;
@@ -19,12 +17,14 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.util.Mth;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntitySpawnRequest;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.StructureManager;
@@ -34,6 +34,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.RedstoneLampBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
@@ -78,7 +79,11 @@ public class BlockLevel1Generator extends SimpleGenerator {
     public static final int REGION_DENOM_48 = 4096;
     public static final int REGION_DENOM_32 = 64;
 
-    public static final int EXIT_DENOM = 2048;
+    private static final int EXIT_GRID = 8;
+    private static final int EXIT_SPAN = EXIT_GRID - 2;
+    private static final int LEGACY_EXIT_DENOM = 2048;
+    private static final int CORRIDOR_WIDTH = 6;
+    private static final int CORRIDOR_Z = (16 - CORRIDOR_WIDTH) / 2;
     public static final double LOBBY_CHANCE = 0.70;
     public static final double VAULT_CHANCE = 0.80;
     public static final int GALLERY_DENOM = 9;
@@ -101,6 +106,7 @@ public class BlockLevel1Generator extends SimpleGenerator {
     private static final Identifier TPL_UNMANNED = id("bl1_unmanned_quartz_base");
     private static final Identifier TPL_ELEVATOR = id("bl1_elevator_room");
     private static final Identifier TPL_EXIT = id("bl1_concrete_corridor");
+    private static final Identifier TPL_SANDSTONE = id("bl1_sandstone_room");
     private static final Identifier TPL_EXHIBIT = id("bl1_quartz_exhibition_hall");
 
     private static final Identifier[] LOBBY_16 = {TPL_LOBBY_PILLAR, TPL_LOBBY_FOUNTAIN, TPL_LOBBY_LIBRARY, TPL_PLANT_ROOM};
@@ -108,7 +114,7 @@ public class BlockLevel1Generator extends SimpleGenerator {
     private static final Identifier[] CORRIDOR = {TPL_CORRIDOR_SPRUCE, TPL_CORRIDOR_IRON};
     private static final Identifier[] VAULT = {TPL_CAMP, TPL_UNMANNED};
 
-    public enum RoomType { LOBBY, VAULT, CORRIDOR, GALLERY, EXIT }
+    public enum RoomType { LOBBY, VAULT, CORRIDOR, GALLERY, EXIT, SANDSTONE }
 
     public enum RegionType { R16, R32, R48 }
 
@@ -153,8 +159,22 @@ public class BlockLevel1Generator extends SimpleGenerator {
         return RegionType.R16;
     }
 
+    private static @Nullable RoomType exitType(long seed, int floor, int chunkX, int chunkZ) {
+        int x = Math.floorMod(chunkX, EXIT_GRID) - 1;
+        int z = Math.floorMod(chunkZ, EXIT_GRID) - 1;
+        if (x < 0 || z < 0 || x >= EXIT_SPAN || z >= EXIT_SPAN) return null;
+        long layout = hash3(seed, floor, Math.floorDiv(chunkX, EXIT_GRID), Math.floorDiv(chunkZ, EXIT_GRID), 0x1B2L);
+        int corridorX = (int) (layout % EXIT_SPAN);
+        int corridorZ = (int) ((layout >>> 16) % EXIT_SPAN);
+        if (x == corridorX && z == corridorZ) return RoomType.EXIT;
+        if ((layout >>> 62) != 0 && x == (corridorX + EXIT_SPAN / 2) % EXIT_SPAN
+                && z == (layout >>> 32) % EXIT_SPAN) return RoomType.SANDSTONE;
+        return null;
+    }
+
     public static RoomType roomType(long seed, int floor, int chunkX, int chunkZ) {
-        if (hash(seed, chunkX, chunkZ, 0x1B2L) % EXIT_DENOM == 0) return RoomType.EXIT;
+        RoomType exit = exitType(seed, floor, chunkX, chunkZ);
+        if (exit != null) return exit;
         long h = hash3(seed, floor, chunkX, chunkZ, 0x1B4L);
         double r = (h & 0xFFFF) / 65536.0;
         if (r < LOBBY_CHANCE) return RoomType.LOBBY;
@@ -182,6 +202,7 @@ public class BlockLevel1Generator extends SimpleGenerator {
             case CORRIDOR -> CORRIDOR[(int) (hash3(seed, floor, chunkX, chunkZ, 0x1B8L) % CORRIDOR.length)];
             case GALLERY -> TPL_GALLERY;
             case EXIT -> TPL_EXIT;
+            case SANDSTONE -> TPL_SANDSTONE;
         };
     }
 
@@ -212,11 +233,12 @@ public class BlockLevel1Generator extends SimpleGenerator {
 
     private static Rotation pickRotation(long seed, int floor, int chunkX, int chunkZ,
                                          RoomType type, boolean naturalX) {
-        if (roomType(seed, floor, chunkX - 1, chunkZ) == RoomType.EXIT) {
+        if (exitType(seed, floor, chunkX - 1, chunkZ) != null
+                || exitType(seed, floor, chunkX + 1, chunkZ) == RoomType.SANDSTONE) {
             return naturalX ? Rotation.NONE : Rotation.CLOCKWISE_90;
         }
-        if (roomType(seed, floor, chunkX, chunkZ - 1) == RoomType.EXIT
-                || roomType(seed, floor, chunkX, chunkZ + 1) == RoomType.EXIT) {
+        if (exitType(seed, floor, chunkX, chunkZ - 1) != null
+                || exitType(seed, floor, chunkX, chunkZ + 1) != null) {
             return naturalX ? Rotation.CLOCKWISE_90 : Rotation.NONE;
         }
         if (type != RoomType.LOBBY && chainOnAxis(seed, floor, chunkX, chunkZ, type, naturalX)) {
@@ -415,8 +437,12 @@ public class BlockLevel1Generator extends SimpleGenerator {
             int baseY = floor * FLOOR_HEIGHT;
             try {
                 RoomType type = roomType(seed, floor, cp.x(), cp.z());
+                if ((type == RoomType.EXIT || type == RoomType.SANDSTONE) && baseBox != null && baseY <= baseBox.maxY()) {
+                    placeTemplateLocal(level, chunk, TPL_LOBBY_PILLAR, cp.getBlockAt(0, baseY, 0), Rotation.NONE, baseBox);
+                    continue;
+                }
                 if (type == RoomType.EXIT) {
-                    placeExitRoom(level, chunk, cp, baseY, baseBox);
+                    placeExitRoom(level, chunk, cp, baseY);
                     continue;
                 }
                 Identifier tpl = pickTemplate(seed, type, floor, cp.x(), cp.z());
@@ -509,65 +535,49 @@ public class BlockLevel1Generator extends SimpleGenerator {
         sealTop(level, cp, FLOORS_48 * TPL_HEIGHT_48);
     }
 
-    private void placeExitRoom(WorldGenLevel level, ChunkAccess chunk, ChunkPos cp, int baseY, @Nullable BoundingBox baseBox) {
-        int minX = cp.getMinBlockX();
-        int minZ = cp.getMinBlockZ();
+    private void placeExitRoom(WorldGenLevel level, ChunkAccess chunk, ChunkPos cp, int baseY) {
         int top = baseY + TPL_HEIGHT - 1;
-        Blockrooms.LOGGER.debug("BL1-GEN: EXIT room chunk {},{} y={}", cp.x(), cp.z(), baseY);
+        BlockState lamp = BlockLevel1LightHandler.initialLightState(ModBlocks.DETECTOR_REDSTONE_LAMP_BLOCK.get()
+                .defaultBlockState().setValue(RedstoneLampBlock.LIT, true));
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
-                BlockPos floorPos = new BlockPos(minX + x, baseY, minZ + z);
-                BlockPos topPos = new BlockPos(minX + x, top, minZ + z);
-                if (baseBox == null || !baseBox.isInside(floorPos)) {
-                    level.setBlock(floorPos, Blocks.QUARTZ_BLOCK.defaultBlockState(), Block.UPDATE_NONE);
-                }
-                if (baseBox == null || !baseBox.isInside(topPos)) {
-                    level.setBlock(topPos, Blocks.QUARTZ_BLOCK.defaultBlockState(), Block.UPDATE_NONE);
-                }
-                boolean wall = x == 0 || x == 15 || z == 0 || z == 15;
+                level.setBlock(cp.getBlockAt(x, baseY, z), Blocks.QUARTZ_BLOCK.defaultBlockState(), Block.UPDATE_NONE);
+                boolean light = (x == 8 || x == 12) && (z == 7 || z == 8);
+                level.setBlock(cp.getBlockAt(x, top, z), light ? lamp : Blocks.QUARTZ_BLOCK.defaultBlockState(), Block.UPDATE_NONE);
+                boolean wall = x <= CORRIDOR_WIDTH || x == 15 || z == 0 || z == 15;
                 boolean entrance = (x == 15 && (z == 7 || z == 8))
                         || ((z == 0 || z == 15) && (x == 7 || x == 8));
                 for (int y = 1; y < TPL_HEIGHT - 1; y++) {
-                    BlockPos p = new BlockPos(minX + x, baseY + y, minZ + z);
-                    if (baseBox != null && baseBox.isInside(p)) continue;
-                    level.setBlock(p,
+                    level.setBlock(cp.getBlockAt(x, baseY + y, z),
                             wall && !(entrance && y <= 3) ? Blocks.QUARTZ_BRICKS.defaultBlockState() : Blocks.CAVE_AIR.defaultBlockState(),
                             Block.UPDATE_NONE);
                 }
             }
         }
-        placeTemplateLocal(level, chunk, TPL_EXIT, new BlockPos(minX, baseY, minZ + 4), Rotation.NONE, baseBox);
-        for (int y = 1; y <= 3; y++) {
-            for (int z = 6; z <= 7; z++) {
-                BlockPos tp = new BlockPos(minX, baseY + y, minZ + z);
-                if (baseBox != null && baseBox.isInside(tp)) continue;
-                TeleporterBlockEntity tpBe = teleporterAt(level, tp);
-                if (tpBe != null) {
-                    tpBe.setTargets(List.of(new TeleporterBlockEntity.Target(ModLevels.BLOCKLEVEL_2, null)));
-                    tpBe.setChanged();
-                }
-            }
-        }
+        placeTemplateLocal(level, chunk, TPL_EXIT, cp.getBlockAt(1, baseY, CORRIDOR_Z), Rotation.NONE, null);
     }
 
-    private static @Nullable TeleporterBlockEntity teleporterAt(WorldGenLevel level, BlockPos pos) {
-        if (level.getBlockEntity(pos) instanceof TeleporterBlockEntity tpBe) {
-            return tpBe;
+    public static @Nullable RoomType walkInExit(ServerLevel level, BlockPos pos) {
+        int floor = Math.floorDiv(pos.getY(), FLOOR_HEIGHT);
+        int y = pos.getY() - floor * FLOOR_HEIGHT;
+        if (floor < 0 || floor >= FLOORS || y < 1 || y > 3) return null;
+        int x = pos.getX() & 15;
+        int z = pos.getZ() & 15;
+        if (x < 4 || x > 11 || z < 4 || z > 11) return null;
+        ChunkPos cp = ChunkPos.containing(pos);
+        int baseY = floor * FLOOR_HEIGHT;
+        if (exitType(level.getSeed(), floor, cp.x(), cp.z()) == RoomType.SANDSTONE
+                && level.getBlockState(cp.getBlockAt(7, baseY + 6, 7)).is(Blocks.OCHRE_FROGLIGHT)
+                && level.getBlockState(cp.getBlockAt(7, baseY, 7)).is(Blocks.SMOOTH_SANDSTONE)) {
+            return RoomType.SANDSTONE;
         }
-        BlockState state = level.getBlockState(pos);
-        if (!(state.getBlock() instanceof EntityBlock)) {
-            state = ModBlocks.TELEPORTER_BLOCK.get().defaultBlockState();
-            level.setBlock(pos, state, Block.UPDATE_NONE);
+        if (x == 5 && z >= 6 && z <= 8 && hash(level.getSeed(), cp.x(), cp.z(), 0x1B2L) % LEGACY_EXIT_DENOM == 0
+                && level.getBlockState(cp.getBlockAt(5, baseY, 6)).is(Blocks.CONCRETE.white())
+                && level.getBlockState(cp.getBlockAt(5, baseY, 8)).is(Blocks.CONCRETE.pick(DyeColor.LIGHT_GRAY))
+                && level.getBlockState(cp.getBlockAt(0, baseY + 1, 6)).is(ModBlocks.TELEPORTER_BLOCK)) {
+            return RoomType.EXIT;
         }
-        if (!(state.getBlock() instanceof EntityBlock entityBlock)) {
-            return null;
-        }
-        BlockEntity created = entityBlock.newBlockEntity(pos, state);
-        if (created == null) {
-            return null;
-        }
-        level.getChunk(pos).setBlockEntity(created);
-        return created instanceof TeleporterBlockEntity tpBe ? tpBe : null;
+        return null;
     }
 
     private static void sealTop(WorldGenLevel level, ChunkPos cp, int y) {
